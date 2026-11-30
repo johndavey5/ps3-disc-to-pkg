@@ -1,0 +1,283 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using PS3DiscToPkg.Core.Sources;
+
+namespace PS3DiscToPkg.Core;
+
+/// <summary>Information read from a PS3 disc (PS3_GAME/PARAM.SFO and friends).</summary>
+public sealed class GameInfo
+{
+    public required string TitleId { get; init; }
+    public required string Title { get; init; }
+    public string Version { get; init; } = "";
+    public string AppVersion { get; init; } = "";
+    public string Category { get; init; } = "";
+    public byte[]? Icon { get; init; }
+    public byte[]? Background { get; init; }
+    public long TotalSize { get; init; }
+    public int FileCount { get; init; }
+    public string Region => TitleId.Length >= 3 ? TitleId[2] switch
+    {
+        'U' => "USA", 'E' => "Europe", 'J' => "Japan", 'A' => "Asia", 'K' => "Korea", 'H' => "Hong Kong", _ => "Unknown",
+    } : "Unknown";
+}
+
+public sealed class ConvertOptions
+{
+    /// <summary>Package content ID (36 chars). Generated from the title ID when null/empty.</summary>
+    public string? ContentId { get; set; }
+    /// <summary>Change PARAM.SFO CATEGORY from DG (disc game) to HG (HDD game) so it boots from the XMB.</summary>
+    public bool ConvertToHddGame { get; set; } = true;
+    /// <summary>
+    /// Optional external EBOOT re-signing command, run before packaging.
+    /// Placeholders: {in} = original EBOOT.BIN, {out} = file to write, {contentid}.
+    /// Example (scetool): "C:\tools\scetool.exe" --np-content-id={contentid} ... --encrypt {in} {out}
+    /// </summary>
+    public string? EbootResignCommand { get; set; }
+}
+
+public sealed class SourceEncryptedException(string message) : Exception(message);
+
+public static class DiscConverter
+{
+    private static readonly Regex TitleIdRx = new("^[A-Z]{4}[0-9]{5}$", RegexOptions.Compiled);
+
+    /// <summary>Reads PARAM.SFO / ICON0.PNG and validates that the data is readable (decrypted).</summary>
+    public static GameInfo Inspect(IGameSource src)
+    {
+        if (!src.Exists("PS3_GAME/PARAM.SFO"))
+            throw new InvalidDataException("This is not a PS3 game disc: PS3_GAME/PARAM.SFO was not found.");
+
+        SfoFile sfo;
+        try { sfo = SfoFile.Parse(src.ReadAll("PS3_GAME/PARAM.SFO")); }
+        catch (InvalidDataException)
+        {
+            throw new SourceEncryptedException(
+                "PARAM.SFO could not be read. The disc data is encrypted - see README 'Reading discs' for how to obtain a decrypted dump.");
+        }
+
+        CheckEboot(src);
+
+        var entries = src.List("PS3_GAME");
+        return new GameInfo
+        {
+            TitleId = sfo.GetString("TITLE_ID") ?? "UNKNOWN00",
+            Title = (sfo.GetString("TITLE") ?? "Unknown game").Replace('\n', ' '),
+            Version = sfo.GetString("VERSION") ?? "",
+            AppVersion = sfo.GetString("APP_VER") ?? "",
+            Category = sfo.GetString("CATEGORY") ?? "",
+            Icon = TryRead(src, "PS3_GAME/ICON0.PNG"),
+            Background = TryRead(src, "PS3_GAME/PIC1.PNG"),
+            TotalSize = entries.Where(e => !e.IsDirectory).Sum(e => e.Size),
+            FileCount = entries.Count(e => !e.IsDirectory),
+        };
+    }
+
+    private static void CheckEboot(IGameSource src)
+    {
+        const string eboot = "PS3_GAME/USRDIR/EBOOT.BIN";
+        if (!src.Exists(eboot)) throw new InvalidDataException("PS3_GAME/USRDIR/EBOOT.BIN is missing.");
+        using var s = src.OpenRead(eboot);
+        var magic = new byte[4];
+        if (s.Read(magic) != 4 || magic[0] != (byte)'S' || magic[1] != (byte)'C' || magic[2] != (byte)'E' || magic[3] != 0)
+            throw new SourceEncryptedException(
+                "EBOOT.BIN is not a valid SELF file - the disc data is still encrypted. PC Blu-ray drives cannot decrypt PS3 discs on their own; " +
+                "use a decrypted dump (see README 'Reading discs').");
+    }
+
+    private static byte[]? TryRead(IGameSource src, string path)
+    {
+        try { return src.Exists(path) ? src.ReadAll(path) : null; } catch { return null; }
+    }
+
+    /// <summary>Builds a 36 character content ID, e.g. UP0001-BLUS12345_00-PS3DISCTOPKG0000.</summary>
+    public static string MakeContentId(GameInfo info)
+    {
+        string prefix = info.TitleId.Length >= 3 ? info.TitleId[2] switch
+        {
+            'E' => "EP0001", 'J' => "JP0001", 'A' or 'H' or 'K' => "HP0001", _ => "UP0001",
+        } : "UP0001";
+        var label = new string(info.Title.ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).Take(16).ToArray());
+        label = label.PadRight(16, '0');
+        return $"{prefix}-{info.TitleId}_00-{label}";
+    }
+
+    public static bool IsValidContentId(string id) =>
+        Regex.IsMatch(id, "^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_00-[A-Z0-9]{16}$");
+
+    public static string SuggestFileName(GameInfo info)
+    {
+        var safe = new string(info.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c > 0x7E ? '_' : c).ToArray()).Trim();
+        if (safe.Length > 60) safe = safe[..60].Trim();
+        return $"{safe} [{info.TitleId}].pkg";
+    }
+
+    /// <summary>Convert the disc into a PKG file. Returns the content ID used.</summary>
+    public static string Convert(
+        IGameSource src, string outputPkg, ConvertOptions options,
+        IProgress<PkgProgress>? progress = null, Action<string>? log = null, CancellationToken ct = default)
+    {
+        log ??= _ => { };
+        var info = Inspect(src);
+        string contentId = string.IsNullOrWhiteSpace(options.ContentId) ? MakeContentId(info) : options.ContentId.Trim().ToUpperInvariant();
+        if (!IsValidContentId(contentId))
+            throw new ArgumentException($"Invalid content ID '{contentId}'. Expected format XX0000-ABCD12345_00-XXXXXXXXXXXXXXXX.");
+        string titleId = contentId.Substring(7, 9);
+        if (!TitleIdRx.IsMatch(titleId)) throw new ArgumentException("Content ID contains an invalid title ID.");
+
+        log($"Game: {info.Title} ({info.TitleId}), {info.FileCount} files, {Format.Bytes(info.TotalSize)}");
+        log($"Content ID: {contentId}");
+        log($"Install folder on PS3: /dev_hdd0/game/{titleId}/");
+
+        // Patch PARAM.SFO
+        var sfo = SfoFile.Parse(src.ReadAll("PS3_GAME/PARAM.SFO"));
+        if (options.ConvertToHddGame && sfo.GetString("CATEGORY") == "DG")
+        {
+            sfo.SetString("CATEGORY", "HG");
+            log("PARAM.SFO: CATEGORY DG -> HG (bootable HDD game)");
+        }
+        if (sfo.GetString("TITLE_ID") != titleId)
+        {
+            sfo.SetString("TITLE_ID", titleId);
+            log($"PARAM.SFO: TITLE_ID -> {titleId}");
+        }
+        var sfoBytes = sfo.ToArray();
+
+        // Optional EBOOT re-sign through an external tool.
+        string? tempDir = null;
+        string? resignedEboot = null;
+        if (!string.IsNullOrWhiteSpace(options.EbootResignCommand))
+        {
+            tempDir = Path.Combine(Path.GetTempPath(), "ps3disc2pkg_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            var inFile = Path.Combine(tempDir, "EBOOT_ORIG.BIN");
+            resignedEboot = Path.Combine(tempDir, "EBOOT.BIN");
+            using (var o = File.Create(inFile)) using (var i = src.OpenRead("PS3_GAME/USRDIR/EBOOT.BIN")) i.CopyTo(o);
+            RunResign(options.EbootResignCommand!, inFile, resignedEboot, contentId, log);
+        }
+
+        try
+        {
+            var items = new List<PkgItem>();
+            foreach (var e in src.List("PS3_GAME"))
+            {
+                string rel = e.Path["PS3_GAME/".Length..];
+                if (e.IsDirectory) { items.Add(new PkgItem { Name = rel, IsDirectory = true }); continue; }
+
+                if (rel.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add(new PkgItem { Name = "PARAM.SFO", Size = sfoBytes.Length, Open = () => new MemoryStream(sfoBytes, false) });
+                }
+                else if (resignedEboot != null && rel.Equals("USRDIR/EBOOT.BIN", StringComparison.OrdinalIgnoreCase))
+                {
+                    var path = resignedEboot;
+                    items.Add(new PkgItem
+                    {
+                        Name = "USRDIR/EBOOT.BIN", Size = new FileInfo(path).Length, Open = () => File.OpenRead(path),
+                        Type = IsNpdrmSelf(File.ReadAllBytes(path)) ? PkgItem.TypeNpdrmSelf : PkgItem.TypeRaw,
+                    });
+                }
+                else
+                {
+                    var p = e.Path;
+                    uint type = PkgItem.TypeRaw;
+                    if (rel.Equals("USRDIR/EBOOT.BIN", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var s = src.OpenRead(p);
+                        var head = new byte[0x200];
+                        int n = s.Read(head);
+                        if (IsNpdrmSelf(head.AsSpan(0, n))) type = PkgItem.TypeNpdrmSelf;
+                    }
+                    items.Add(new PkgItem { Name = rel, Size = e.Size, Open = () => src.OpenRead(p), Type = type });
+                }
+            }
+
+            var dir = Path.GetDirectoryName(Path.GetFullPath(outputPkg))!;
+            Directory.CreateDirectory(dir);
+            long needed = items.Sum(i => i.Size) + 1024 * 1024 * 16;
+            try
+            {
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(outputPkg))!);
+                if (drive.AvailableFreeSpace < needed)
+                    throw new IOException($"Not enough free space on {drive.Name}: need {Format.Bytes(needed)}, have {Format.Bytes(drive.AvailableFreeSpace)}.");
+            }
+            catch (ArgumentException) { /* unknown drive type, ignore */ }
+
+            string tmpOut = outputPkg + ".part";
+            log($"Writing {Path.GetFileName(outputPkg)} ...");
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using (var fs = new FileStream(tmpOut, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+                    PkgBuilder.Build(fs, contentId, items, PkgBuilder.ContentType.GameExec, progress, ct);
+                File.Move(tmpOut, outputPkg, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(tmpOut); } catch { }
+                throw;
+            }
+            log($"Finished in {sw.Elapsed:hh\\:mm\\:ss}. Package size: {Format.Bytes(new FileInfo(outputPkg).Length)}");
+            if (new FileInfo(outputPkg).Length >= 4L * 1024 * 1024 * 1024)
+                log("Note: the package is larger than 4 GB. FAT32 USB drives cannot hold it - copy it to /dev_hdd0/packages via FTP instead (see README).");
+            return contentId;
+        }
+        finally
+        {
+            if (tempDir != null) try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    /// <summary>True if the data starts with a SELF header whose application type is NPDRM (8).</summary>
+    public static bool IsNpdrmSelf(ReadOnlySpan<byte> self)
+    {
+        if (self.Length < 0x40 || !self[..4].SequenceEqual("SCE\0"u8)) return false;
+        ulong appInfo = BinaryPrimitives.ReadUInt64BigEndian(self[0x28..]);
+        if (appInfo + 0x10 > (ulong)self.Length) return false;
+        uint selfType = BinaryPrimitives.ReadUInt32BigEndian(self[((int)appInfo + 0x0C)..]);
+        return selfType == 8;
+    }
+
+    private static void RunResign(string template, string inFile, string outFile, string contentId, Action<string> log)
+    {
+        string cmd = template.Replace("{in}", $"\"{inFile}\"").Replace("{out}", $"\"{outFile}\"").Replace("{contentid}", contentId);
+        string exe, args;
+        if (cmd.StartsWith('"'))
+        {
+            int end = cmd.IndexOf('"', 1);
+            exe = cmd[1..end]; args = cmd[(end + 1)..].Trim();
+        }
+        else
+        {
+            int sp = cmd.IndexOf(' ');
+            exe = sp < 0 ? cmd : cmd[..sp]; args = sp < 0 ? "" : cmd[(sp + 1)..];
+        }
+        log($"Re-signing EBOOT.BIN: {Path.GetFileName(exe)} {args}");
+        var psi = new ProcessStartInfo(exe, args)
+        {
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(exe) is { Length: > 0 } d ? d : Environment.CurrentDirectory,
+        };
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the EBOOT re-sign tool.");
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        p.WaitForExit();
+        foreach (var line in (stdout.Result + stderr.Result).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            log("  " + line);
+        if (p.ExitCode != 0 || !File.Exists(outFile))
+            throw new InvalidOperationException($"EBOOT re-sign tool failed (exit code {p.ExitCode}).");
+    }
+}
+
+public static class Format
+{
+    public static string Bytes(long b)
+    {
+        string[] u = { "B", "KB", "MB", "GB", "TB" };
+        double v = b; int i = 0;
+        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        return i == 0 ? $"{b} B" : $"{v:0.00} {u[i]}";
+    }
+}

@@ -1,0 +1,50 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{2331D53D-A104-4D33-A2C5-616C7F023F89}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PS3DiscToPkg.Core", "src\PS3DiscToPkg.Core\PS3DiscToPkg.Core.csproj", "{7DB20E95-DC61-4749-9EB6-2D04B5B17E9D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PS3DiscToPkg.Cli", "src\PS3DiscToPkg.Cli\PS3DiscToPkg.Cli.csproj", "{4925B8AD-A38D-436B-8560-D26327915037}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PS3DiscToPkg", "src\PS3DiscToPkg\PS3DiscToPkg.csproj", "{77F5FC62-353A-42CB-842F-5B7BB282A43D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{4B55E98F-499A-4009-88D4-B22C30DF459D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PS3DiscToPkg.Tests", "tests\PS3DiscToPkg.Tests\PS3DiscToPkg.Tests.csproj", "{9372472A-1B63-41D0-9612-7333C0689034}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{7DB20E95-DC61-4749-9EB6-2D04B5B17E9D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7DB20E95-DC61-4749-9EB6-2D04B5B17E9D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7DB20E95-DC61-4749-9EB6-2D04B5B17E9D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7DB20E95-DC61-4749-9EB6-2D04B5B17E9D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4925B8AD-A38D-436B-8560-D26327915037}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4925B8AD-A38D-436B-8560-D26327915037}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4925B8AD-A38D-436B-8560-D26327915037}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4925B8AD-A38D-436B-8560-D26327915037}.Release|Any CPU.Build.0 = Release|Any CPU
+		{77F5FC62-353A-42CB-842F-5B7BB282A43D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{77F5FC62-353A-42CB-842F-5B7BB282A43D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{77F5FC62-353A-42CB-842F-5B7BB282A43D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{77F5FC62-353A-42CB-842F-5B7BB282A43D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9372472A-1B63-41D0-9612-7333C0689034}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9372472A-1B63-41D0-9612-7333C0689034}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9372472A-1B63-41D0-9612-7333C0689034}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9372472A-1B63-41D0-9612-7333C0689034}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{7DB20E95-DC61-4749-9EB6-2D04B5B17E9D} = {2331D53D-A104-4D33-A2C5-616C7F023F89}
+		{4925B8AD-A38D-436B-8560-D26327915037} = {2331D53D-A104-4D33-A2C5-616C7F023F89}
+		{77F5FC62-353A-42CB-842F-5B7BB282A43D} = {2331D53D-A104-4D33-A2C5-616C7F023F89}
+		{9372472A-1B63-41D0-9612-7333C0689034} = {4B55E98F-499A-4009-88D4-B22C30DF459D}
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,224 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PS3DiscToPkg.ViewModels"
+        x:Class="PS3DiscToPkg.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="PS3 Disc to PKG"
+        Icon="/Assets/app.ico"
+        Width="1060" Height="720" MinWidth="900" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="#0F1222"
+        FontFamily="avares://Avalonia.Fonts.Inter/Assets#Inter">
+
+  <Window.Resources>
+    <StreamGeometry x:Key="DiscIcon">M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M12,9.5A2.5,2.5 0 1,1 9.5,12A2.5,2.5 0 0,1 12,9.5M12,4.5A7.5,7.5 0 0,1 19.5,12H18A6,6 0 0,0 12,6Z</StreamGeometry>
+    <StreamGeometry x:Key="FolderIcon">M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z</StreamGeometry>
+    <StreamGeometry x:Key="RefreshIcon">M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z</StreamGeometry>
+    <StreamGeometry x:Key="BoltIcon">M11,15H6L13,1V9H18L11,23V15Z</StreamGeometry>
+    <StreamGeometry x:Key="CheckIcon">M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z</StreamGeometry>
+    <StreamGeometry x:Key="GearIcon">M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z</StreamGeometry>
+  </Window.Resources>
+
+  <Grid RowDefinitions="Auto,*" Margin="0">
+    <!-- ===== Header ===== -->
+    <Border Grid.Row="0" Padding="24,16" BorderBrush="#20263F" BorderThickness="0,0,0,1">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+          <GradientStop Color="#151A30" Offset="0" />
+          <GradientStop Color="#1B1440" Offset="1" />
+        </LinearGradientBrush>
+      </Border.Background>
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Image Source="/Assets/app.png" Width="44" Height="44" />
+        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="PS3 Disc to PKG" FontSize="22" FontWeight="Bold" />
+          <TextBlock Text="Turn a PS3 Blu-ray game into an installable package — in one click" Classes="muted" FontSize="13" />
+        </StackPanel>
+        <Border Grid.Column="2" Classes="chip" Background="#252B45" VerticalAlignment="Center">
+          <TextBlock Text="{Binding AppVersion}" FontSize="12" Classes="muted" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,360" Margin="20">
+      <!-- ===== Left column ===== -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto" Margin="0,0,16,0">
+
+        <!-- Source -->
+        <Border Classes="card" Grid.Row="0">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h2" Text="1 · SOURCE" />
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+              <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}"
+                        PlaceholderText="Insert a PS3 disc or browse…" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding IsIdle}" />
+              <Button Grid.Column="1" Classes="ghost" Margin="8,0,0,0" Command="{Binding RefreshDrivesCommand}"
+                      IsEnabled="{Binding IsIdle}" ToolTip.Tip="Rescan disc drives">
+                <PathIcon Data="{StaticResource RefreshIcon}" Width="16" Height="16" />
+              </Button>
+              <Button Grid.Column="2" Classes="ghost" Margin="8,0,0,0" Command="{Binding BrowseFolderCommand}" IsEnabled="{Binding IsIdle}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Data="{StaticResource FolderIcon}" Width="14" Height="14" />
+                  <TextBlock Text="Folder" />
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="3" Classes="ghost" Margin="8,0,0,0" Command="{Binding BrowseIsoCommand}" IsEnabled="{Binding IsIdle}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Data="{StaticResource DiscIcon}" Width="14" Height="14" />
+                  <TextBlock Text="ISO" />
+                </StackPanel>
+              </Button>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Game -->
+        <Border Classes="card" Grid.Row="1" Margin="0,16,0,16" Padding="0" ClipToBounds="True">
+          <Grid>
+            <Image Source="{Binding Background}" Stretch="UniformToFill" Opacity="0.22" />
+            <Border>
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                  <GradientStop Color="#001A1F33" Offset="0" />
+                  <GradientStop Color="#F01A1F33" Offset="1" />
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+
+            <!-- empty state -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" IsVisible="{Binding !HasGame}">
+              <PathIcon Data="{StaticResource DiscIcon}" Width="72" Height="72" Foreground="#3A4470" />
+              <TextBlock Text="No game loaded" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding StatusText}" Classes="muted" TextWrapping="Wrap" MaxWidth="440" TextAlignment="Center" />
+            </StackPanel>
+
+            <!-- game details -->
+            <Grid Margin="22" RowDefinitions="Auto,*" IsVisible="{Binding HasGame}">
+              <TextBlock Classes="h2" Text="2 · GAME" />
+              <Grid Grid.Row="1" ColumnDefinitions="Auto,*" VerticalAlignment="Bottom">
+                <Border CornerRadius="10" ClipToBounds="True" BoxShadow="0 8 24 0 #80000000" VerticalAlignment="Bottom">
+                  <Image Source="{Binding Icon}" Width="320" Height="176" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="22,0,0,0" Spacing="8" VerticalAlignment="Bottom">
+                  <TextBlock Text="{Binding Game.Title, FallbackValue=''}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
+                  <WrapPanel>
+                    <Border Classes="chip" Background="#2B3A78" Margin="0,0,6,6">
+                      <TextBlock Text="{Binding Game.TitleId, FallbackValue=''}" FontWeight="SemiBold" FontSize="12" />
+                    </Border>
+                    <Border Classes="chip" Background="#252B45" Margin="0,0,6,6">
+                      <TextBlock Text="{Binding Game.Region, FallbackValue=''}" FontSize="12" />
+                    </Border>
+                    <Border Classes="chip" Background="#252B45" Margin="0,0,6,6">
+                      <TextBlock FontSize="12" Text="{Binding Game.AppVersion, StringFormat='App v{0}', FallbackValue=''}" />
+                    </Border>
+                    <Border Classes="chip" Background="#252B45" Margin="0,0,6,6">
+                      <TextBlock FontSize="12" Text="{Binding GameSize}" />
+                    </Border>
+                    <Border Classes="chip" Background="#252B45" Margin="0,0,6,6">
+                      <TextBlock FontSize="12" Text="{Binding GameFiles}" />
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock Classes="muted" FontSize="12">
+                    <Run Text="Installs to " /><Run Text="{Binding InstallPath}" FontFamily="Consolas,Menlo,monospace" Foreground="#C9D3FF" />
+                  </TextBlock>
+                </StackPanel>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Border>
+
+        <!-- Convert -->
+        <Border Classes="card" Grid.Row="2">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="h2" Text="3 · CONVERT" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Classes="chip" Background="#252B45">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                           Fill="{Binding StatusKind, Converter={x:Static vm:StatusBrushConverter.Instance}}" />
+                  <TextBlock Text="{Binding StatusText}" FontSize="12" MaxWidth="420" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <Button Classes="convert" Command="{Binding ConvertCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <PathIcon Data="{StaticResource BoltIcon}" Width="20" Height="20" Foreground="White" />
+                  <TextBlock Text="Convert to PKG" />
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="1" Classes="ghost" Margin="10,0,0,0" Height="56" Command="{Binding CancelCommand}"
+                      IsVisible="{Binding IsBusy}" Content="Cancel" VerticalContentAlignment="Center" Padding="20,0" />
+              <Button Grid.Column="1" Classes="ghost" Margin="10,0,0,0" Height="56" Command="{Binding OpenOutputFolderCommand}" VerticalContentAlignment="Center" Padding="20,0"
+                      IsVisible="{Binding LastPackage, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Data="{StaticResource FolderIcon}" Width="14" Height="14" />
+                  <TextBlock Text="Show PKG" />
+                </StackPanel>
+              </Button>
+            </Grid>
+            <ProgressBar Value="{Binding Progress}" Maximum="100" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding ProgressText}" FontSize="12" Classes="muted" />
+              <TextBlock Grid.Column="1" Text="{Binding SpeedText}" FontSize="12" Classes="muted" />
+            </Grid>
+            <TextBlock Text="{Binding CurrentFile}" FontSize="11" Classes="muted" TextTrimming="CharacterEllipsis"
+                       FontFamily="Consolas,Menlo,monospace" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ===== Right column ===== -->
+      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h2" Text="OUTPUT" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Text="{Binding OutputFolder}" IsEnabled="{Binding IsIdle}" />
+              <Button Grid.Column="1" Classes="ghost" Margin="8,0,0,0" Command="{Binding BrowseOutputCommand}" IsEnabled="{Binding IsIdle}">
+                <PathIcon Data="{StaticResource FolderIcon}" Width="14" Height="14" />
+              </Button>
+            </Grid>
+            <Button Classes="ghost" HorizontalAlignment="Stretch" Command="{Binding ToggleAdvancedCommand}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <PathIcon Data="{StaticResource GearIcon}" Width="14" Height="14" />
+                <TextBlock Grid.Column="1" Margin="8,0" Text="Advanced options" />
+                <TextBlock Grid.Column="2" Text="{Binding ShowAdvanced, Converter={x:Static vm:ChevronConverter.Instance}}" />
+              </Grid>
+            </Button>
+            <StackPanel Spacing="8" IsVisible="{Binding ShowAdvanced}" IsEnabled="{Binding IsIdle}">
+              <TextBlock Text="Content ID" FontSize="12" Classes="muted" />
+              <TextBox Text="{Binding ContentId}" FontFamily="Consolas,Menlo,monospace" FontSize="12" />
+              <CheckBox IsChecked="{Binding ConvertToHddGame}">
+                <TextBlock Text="Make bootable from XMB (CATEGORY DG → HG)" TextWrapping="Wrap" FontSize="12" />
+              </CheckBox>
+              <TextBlock Text="EBOOT re-sign command (optional)" FontSize="12" Classes="muted" />
+              <TextBox Text="{Binding ResignCommand}" FontSize="12" Watermark="e.g. &quot;C:\tools\resign.bat&quot; {in} {out}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" Grid.Row="1" Margin="0,16,0,0" Padding="18,18,6,18">
+          <Grid RowDefinitions="Auto,*">
+            <TextBlock Classes="h2" Text="ACTIVITY" />
+            <ListBox Grid.Row="1" Margin="0,10,0,0" ItemsSource="{Binding Log}" Background="Transparent"
+                     x:Name="LogList">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="2,3" />
+                  <Setter Property="MinHeight" Value="0" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" FontSize="11" TextWrapping="Wrap" Foreground="#AEB7D8"
+                             FontFamily="Consolas,Menlo,monospace" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>
