@@ -12,6 +12,7 @@ public sealed class StatusBrushConverter : IValueConverter
         "ready" => new SolidColorBrush(Color.Parse("#4F7BFF")),
         "working" => new SolidColorBrush(Color.Parse("#FFB020")),
         "done" => new SolidColorBrush(Color.Parse("#2FD47A")),
+        "key" => new SolidColorBrush(Color.Parse("#FF8A3D")),
         "error" => new SolidColorBrush(Color.Parse("#FF5470")),
         _ => new SolidColorBrush(Color.Parse("#8A93B5")),
     };

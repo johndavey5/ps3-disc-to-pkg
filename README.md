@@ -27,10 +27,13 @@
 
 - **One-click conversion.** Insert a disc (or choose a folder or ISO), press **Convert to PKG**, and you get a `.pkg` file.
 - **Automatic disc detection.** The app scans your optical drives for a PS3 disc (`PS3_DISC.SFB` / `PS3_GAME`) when it starts.
-- **Three kinds of input:**
-  - a Blu-ray drive letter, for example `E:\` (needs decrypted data, see [Reading discs](#reading-discs-important))
+- **Reads straight from your Blu-ray drive.** Encrypted PS3 discs are read sector by sector and decrypted on the fly with the disc's key (`.ird` or `.dkey` file). You only need to load the key once; after that, the same disc converts in one click.
+- **Four kinds of input:**
+  - a Blu-ray drive letter, for example `E:\` (encrypted PS3 disc plus its key, or already-decrypted data)
   - a game folder ("JB folder" format, with `PS3_GAME` inside it)
-  - a **decrypted** `.iso` image (ISO 9660 and Joliet, with support for files over 4 GB)
+  - a decrypted `.iso` image (ISO 9660 and Joliet, with support for files over 4 GB)
+  - an **encrypted** `.iso` image (for example a redump dump) plus its key
+- **Automatic cover art.** The game's box art is downloaded from GameTDB, shown in the app, and saved next to the PKG as a `.jpg`. Only the title ID is sent, and downloaded art is cached.
 - **Game preview.** Shows the game's icon (`ICON0.PNG`), background art (`PIC1.PNG`), title, title ID, region, version, size and file count.
 - **Fast.** Files are streamed, so even 25–50 GB games never need to fit in RAM. Encryption runs on all CPU cores (about 95 MB/s on 4 cores), which is faster than a Blu-ray drive can read.
 - **Safe output.** The app checks free disk space before it starts. It writes to a `.part` file and renames it only when the package is complete, so you never end up with a half-finished `.pkg`.
@@ -47,15 +50,17 @@ These are real screenshots of the app. It was running the bundled sample test di
 |---|---|
 | **1. Start-up**: no disc inserted yet<br/>![start](docs/images/01-start.png) | **2. Game loaded**: icon, art and details read from `PARAM.SFO`<br/>![loaded](docs/images/02-game-loaded.png) |
 | **3. Advanced options**: content ID, category patch, EBOOT hook<br/>![advanced](docs/images/03-advanced-options.png) | **4. Converting**: live speed, time remaining and log<br/>![converting](docs/images/04-converting.png) |
-| **5. Done**: click **Show PKG** to open the output folder<br/>![done](docs/images/05-done.png) | |
+| **5. Done**: the PKG and its cover art are saved; click **Show PKG** to open the folder<br/>![done](docs/images/05-done.png) | **6. Encrypted disc**: the app asks for the disc key once<br/>![key](docs/images/06-encrypted-disc-needs-key.png) |
+| **7. Decrypting**: with the key loaded, the disc is decrypted while converting<br/>![decrypted](docs/images/07-decrypted-with-key.png) | |
 
 ## Download and quick start
 
 1. Download **`PS3DiscToPkg.exe`** from the [Releases page](https://github.com/johndavey5/ps3-disc-to-pkg/releases/latest).
 2. Run it. You don't need to install anything. Windows SmartScreen may warn you because the exe is not code-signed. Click *More info → Run anyway*.
 3. Insert your PS3 disc, or click **Folder** or **ISO** to choose a dump.
-4. Click **⚡ Convert to PKG**.
-5. Copy the `.pkg` file to your PS3 and install it (see [Installing the PKG on your PS3](#installing-the-pkg-on-your-ps3)).
+4. If the app says the disc is encrypted, click **Load key file** and pick the game's `.ird` or `.dkey` file. This is only needed once per game (see [Reading discs](#reading-discs-from-a-blu-ray-drive)).
+5. Click **⚡ Convert to PKG**.
+6. Copy the `.pkg` file to your PS3 and install it (see [Installing the PKG on your PS3](#installing-the-pkg-on-your-ps3)).
 
 By default, packages are saved to `Documents\PS3 PKG\<Game Title> [<TITLE ID>].pkg`.
 
@@ -66,23 +71,31 @@ By default, packages are saved to `Documents\PS3 PKG\<Game Title> [<TITLE ID>].p
 | PC | Windows 10 or 11, 64-bit |
 | Disk space | About the size of the game (the PKG is the game size plus a few KB) |
 | PS3 | A console running **Custom Firmware (CFW)** or **PS3HEN**, with *Package Manager → Install Package Files* available |
-| Source | A **decrypted** copy of the disc: a drive with readable data, a JB folder or a decrypted ISO |
+| Drive | A **Blu-ray** drive that can read PS3 discs (see below). DVD-only drives cannot read Blu-ray discs. |
+| Source | A PS3 disc plus its key, an encrypted ISO plus its key, or a decrypted JB folder / ISO |
 
-## Reading discs (important)
+## Reading discs from a Blu-ray drive
 
-PS3 game discs are **encrypted**. A normal PC Blu-ray drive can see the file names on the disc, but the game files themselves are unreadable without the disc's decryption key. That key is normally only available to a PS3.
+PS3 game discs are **encrypted**. A PC Blu-ray drive can see the file names on a PS3 disc, but the game data itself is scrambled. Every PS3 disc has its own 16-byte **disc key**. PS3 Disc to PKG uses that key to decrypt the disc while it converts:
 
-PS3 Disc to PKG **does not break disc encryption**. It checks whether the data it reads is valid:
+1. Insert the disc. The app finds it automatically, reads `PS3_DISC.SFB` (always unencrypted) to get the title ID, and sees that the data is encrypted.
+2. It looks for a key file named after the title ID (for example `BLUS30443.ird` or `BLUS30443.dkey`) in:
+   - the `keys` folder next to `PS3DiscToPkg.exe`
+   - `Documents\PS3 PKG\keys`
 
-- `PS3_GAME/PARAM.SFO` must be a valid SFO file.
-- `PS3_GAME/USRDIR/EBOOT.BIN` must start with the `SCE\0` SELF header.
+   If the title ID can't be read, it tries every key in those folders and keeps the one that actually decrypts the disc.
+3. If no key is found, the app shows **Load key file (.ird / .dkey)** and a box where you can paste the 32-character key. A key you load is copied to `Documents\PS3 PKG\keys`, so next time the disc converts in one click.
+4. The app checks the key. If `PARAM.SFO` and `EBOOT.BIN` are still unreadable after decryption, it tells you the key is wrong instead of writing a broken package.
 
-If either check fails, the app tells you that the data is still encrypted and does not produce a broken package.
+**Where keys come from.** The app **does not ship or download any keys**. Use the key for a disc you own:
 
-Ways to get a decrypted copy of **a disc you own**:
+- **`.ird` files** ("ISO Rebuild Data") are created by PS3 dumping tools such as ManaGunZ and ps3-disc-dumper and are shared by the PS3 preservation community.
+- **`.dkey` files** contain just the disc key as 32 hex characters. redump.org lists the key for each verified disc.
+- With CFW or HEN, ManaGunZ can read the key from your own disc on your console.
 
-1. **On your PS3 (easiest):** with CFW or HEN, use **webMAN MOD**, **multiMAN** or **ManaGunZ** to copy the disc to the internal HDD or a USB drive as a folder (`GAMES/<name>/PS3_GAME/...`) or as a decrypted ISO. Copy it to your PC and open it with **Folder** or **ISO**.
-2. **On your PC:** some Blu-ray drives with compatible firmware can be used with a PS3 disc dumping tool that writes decrypted files. Point PS3 Disc to PKG at the folder that tool creates.
+**Which drives work.** Raw sector access is done through Windows (`\\.\E:`). The drive must be able to read PS3 Blu-ray discs at all. Many LG, ASUS and Pioneer BD drives can, but some drives refuse PS3 discs entirely, and DVD drives cannot read Blu-ray discs. Read errors are retried up to five times. If a disc keeps failing, clean it and try again.
+
+**Already decrypted?** JB folders and decrypted ISOs made on a PS3 (with webMAN MOD, multiMAN or ManaGunZ) are used directly, with no key needed.
 
 > ⚖️ Only use this tool with games you own. It is intended for making personal backups and for homebrew development.
 
@@ -94,6 +107,21 @@ The conversion runs in six steps (`src/PS3DiscToPkg.Core/DiscConverter.cs`).
 
 Drives and folders are read directly from the file system (`FolderSource`). Disc paths are case-insensitive.
 ISO files are read with a small built-in **ISO 9660 reader** (`IsoSource`). It prefers the Joliet tree (long file names) and joins *multi-extent* records, which is how ISO 9660 stores files larger than 4 GB. All sources share one interface (`IGameSource`), so every later step is the same whatever the input.
+
+### 1b. Decrypting encrypted discs
+
+Sector 0 of every PS3 disc holds a **region map**: a big-endian count of *plain* regions, followed by `(first sector, last sector)` pairs from offset `0x08`. Everything between two plain regions is encrypted:
+
+```
+sector 0:  [count=N][pad][start0,end0][start1,end1]...        plain regions
+           encrypted = (end0+1 .. start1-1), (end1+1 .. start2-1), ...
+per encrypted sector s:  AES-128-CBC-decrypt(key = disc key, IV = 00…00 ‖ uint32_be(s))
+```
+
+`DecryptingSectorReader` decrypts those sectors as they are read. The ISO 9660 reader sits on top of it, so the rest of the pipeline is identical for plain and encrypted discs. The key comes from:
+
+- a `.dkey` file, which holds the key directly, or
+- an `.ird` file, which holds `data1`. The key is `AES-128-CBC-encrypt(data1)` with the public "D1" constants, the same derivation PS3 dumping tools use.
 
 ### 2. Inspecting the game
 
@@ -134,6 +162,10 @@ A disc `EBOOT.BIN` is signed for disc boot. Many CFW/HEN setups run it from the 
 
 `{in}` is replaced with the original EBOOT, `{out}` with the file the tool must write, and `{contentid}` with the content ID. If the result is an NPDRM SELF, it is flagged as one in the package.
 
+### 5b. Cover art
+
+When a game loads, `CoverArt` requests `https://art.gametdb.com/ps3/<coverHQ|coverM|cover>/<region>/<TITLE ID>.jpg`. It tries the region folders that match the title ID first (for example `EN`, `FR`, `DE`… for `BLES`, or `US` for `BLUS`). The image is cached in `%LOCALAPPDATA%\PS3DiscToPkg\covers`, shown next to the game details, and saved as `<package name>.jpg` after conversion. If the site can't be reached or has no art, the app logs it and carries on; cover art never blocks a conversion. Both options can be turned off under *Advanced options*.
+
 ### 6. Writing the PKG
 
 `PkgBuilder` writes a PS3 **debug (fake-signed) package**. This is the format CFW and PS3HEN install through *Install Package Files*. The layout follows the open-source PSL1GHT `pkg.py` reference. All values are big-endian:
@@ -165,7 +197,7 @@ When the PS3 installs the package, it decrypts the data area with the same formu
 
 ### Verified output
 
-- Unit tests (`tests/`) cover PARAM.SFO round-trips, encrypted-data detection, NPDRM detection, content IDs, a check of the key stream against the reference SHA-1, and a full convert → decrypt → compare of every file.
+- Unit tests (`tests/`) cover region maps, sector decryption against real AES, IRD parsing (versions 6–9) and key derivation, cover-art URL order, PARAM.SFO round-trips, encrypted-data detection, NPDRM detection, content IDs, a check of the key stream against the reference SHA-1, and a full convert → decrypt → compare of every file. An encrypted test ISO (made with `tools/make_encrypted_test_iso.py`) converts to a package that is byte-for-byte identical to the one made from the unencrypted image, whether the key comes from an `.ird`, a `.dkey` or the keys folder.
 - `tools/verify_pkg.py` is a **separate pure-Python checker**. It checks every digest, the K-licensee and the item table, and can compare each file in the package with the original folder:
 
 ```bash
@@ -184,6 +216,8 @@ python tools/verify_pkg.py "Homebrew Racer Demo [BLES99999].pkg" --compare "path
 |---|---|---|
 | Content ID | auto | 36-character ID. Characters 8–16 (the title ID) set the install folder. |
 | Make bootable from XMB | on | Patches `CATEGORY` from `DG` to `HG` in the packaged `PARAM.SFO`. |
+| Download cover art automatically | on | Fetches box art from GameTDB (only the title ID is sent). |
+| Save cover art next to the PKG | on | Writes `<package name>.jpg` beside the `.pkg`. |
 | EBOOT re-sign command | empty | External tool to run on `EBOOT.BIN` before packaging (see step 5). |
 | Output folder | `Documents\PS3 PKG` | Where the `.pkg` file is written. |
 
@@ -200,7 +234,15 @@ ps3disc2pkg-cli.exe E:\ "D:\PKG\My Game.pkg"
 ```
 
 ```bash
-ps3disc2pkg-cli.exe "D:\Dumps\BLUS12345.iso" --content-id UP0001-BLUS12345_00-MYGAME0000000000
+ps3disc2pkg-cli.exe E:\ --key "D:\Keys\BLUS30443.ird" --cover
+```
+
+```bash
+ps3disc2pkg-cli.exe "D:\Dumps\BLUS12345.iso" --key 0123456789ABCDEF0123456789ABCDEF
+```
+
+```bash
+ps3disc2pkg-cli.exe "D:\Dumps\BLUS12345" --content-id UP0001-BLUS12345_00-MYGAME0000000000
 ```
 
 ```bash
@@ -213,7 +255,13 @@ The GUI also accepts a path as its first argument: `PS3DiscToPkg.exe "D:\GAMES\M
 
 | Message / problem | Cause and fix |
 |---|---|
-| *"EBOOT.BIN is not a valid SELF file – the disc data is still encrypted"* | You picked a PS3 disc in a normal PC drive. Make a decrypted dump first (see [Reading discs](#reading-discs-important)). |
+| *"This disc is encrypted. Load its disc key…"* | Click **Load key file** and choose the game's `.ird` / `.dkey`, or put it in the `keys` folder and press ↻ (see [Reading discs](#reading-discs-from-a-blu-ray-drive)). |
+| *"The disc key is wrong"* | The key is for a different disc or region. Check that the title ID (for example BLUS30443) matches. |
+| *"The key file is for BLES…, but this disc is BLUS…"* | Each region's disc has its own key. Get the key for your exact title ID. |
+| *"Windows refused raw access to E:"* | Close other programs that use the drive (players, burning tools), then try again. Running as administrator can help. |
+| *"Could not read sector … after 5 attempts"* | The disc is dirty or scratched, or the drive can't read PS3 discs. Clean the disc, or try another BD drive. |
+| *"Encrypted data can only be decrypted from a Blu-ray drive or an .iso image"* | A copied folder of an encrypted disc can't be decrypted (the sector layout is lost). Convert from the disc or an ISO instead. |
+| No cover art | The game isn't on GameTDB yet, or the PC is offline. The conversion still works. |
 | *"This is not a PS3 game disc: PS3_GAME/PARAM.SFO was not found"* | Choose the folder that **contains** `PS3_GAME` (or the `PS3_GAME` folder itself). |
 | *"Not enough free space"* | The output drive needs about the size of the game. Choose another output folder. |
 | No disc detected | Click ↻ to rescan, or use **Folder** / **ISO**. |
@@ -247,7 +295,11 @@ Pushing a tag such as `v1.0.1` makes the GitHub Actions workflow (`.github/workf
 
 ```
 src/PS3DiscToPkg.Core/     conversion engine (no UI)
-  Sources/                 FolderSource, IsoSource (ISO 9660 + Joliet + multi-extent)
+  Sources/                 FolderSource, IsoSource (ISO 9660 + Joliet + multi-extent),
+                           SectorReader (ISO file / raw drive / on-the-fly decryption)
+  DiscOpener.cs            plain-or-encrypted detection, automatic key lookup
+  DiscKeys.cs              .ird / .dkey / hex key loading
+  CoverArt.cs              GameTDB cover art download + cache
   SfoFile.cs               PARAM.SFO reader/writer
   PkgBuilder.cs            debug PKG writer (streaming, multi-threaded)
   DebugKeystream.cs        fast SHA-1 key stream
@@ -258,11 +310,14 @@ src/PS3DiscToPkg.Cli/      command-line front end
 tests/                     xUnit tests
 tools/make_sample_disc.py  creates a fake test disc (used for the screenshots)
 tools/verify_pkg.py        independent PKG checker
+tools/make_encrypted_test_iso.py  turns a test ISO into an encrypted PS3-style ISO + .dkey/.ird
 ```
 
 ## Credits
 
 - PKG format: the PSL1GHT `tools/ps3py/pkg.py` reference implementation and the PS3 Developer Wiki.
+- Disc encryption layout and IRD format: the PS3 preservation community (PS3Dec, ps3-disc-dumper, redump.org).
+- Cover art: [GameTDB](https://www.gametdb.com/PS3).
 - UI: [Avalonia UI](https://avaloniaui.net/) with the Inter font and the CommunityToolkit.Mvvm library.
 
 ## License

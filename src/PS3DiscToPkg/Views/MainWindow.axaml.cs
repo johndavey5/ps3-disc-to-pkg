@@ -17,6 +17,7 @@ public partial class MainWindow : Window
             vm.PickFolder = PickFolderAsync;
             vm.PickOutputFolder = PickFolderAsync;
             vm.PickIso = PickIsoAsync;
+            vm.PickKeyFile = PickKeyAsync;
             vm.Log.CollectionChanged += OnLogChanged;
         };
     }
@@ -38,11 +39,26 @@ public partial class MainWindow : Window
         return res.Count > 0 ? res[0].TryGetLocalPath() : null;
     }
 
+    private async Task<string?> PickKeyAsync()
+    {
+        var res = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose the disc key for this game",
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("Disc key (.ird, .dkey, .key)") { Patterns = new[] { "*.ird", "*.dkey", "*.key", "*.txt" } },
+                FilePickerFileTypes.All,
+            },
+        });
+        return res.Count > 0 ? res[0].TryGetLocalPath() : null;
+    }
+
     private async Task<string?> PickIsoAsync()
     {
         var res = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Choose a decrypted PS3 ISO",
+            Title = "Choose a PS3 ISO (decrypted, or encrypted + disc key)",
             AllowMultiple = false,
             FileTypeFilter = new[] { new FilePickerFileType("PS3 disc image") { Patterns = new[] { "*.iso" } } },
         });

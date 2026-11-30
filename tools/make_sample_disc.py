@@ -48,7 +48,14 @@ def main():
     g = os.path.join(out, "PS3_GAME")
     os.makedirs(os.path.join(g, "USRDIR", "data"), exist_ok=True)
     os.makedirs(os.path.join(g, "TROPDIR"), exist_ok=True)
-    open(os.path.join(out, "PS3_DISC.SFB"), "wb").write(b".SFB" + b"\0" * 0x2FC)
+    # PS3_DISC.SFB: magic, version, entry table at 0x20 (key[0x10], offset, length), data at 0x200
+    sfb = bytearray(0x300)
+    sfb[0:8] = b".SFB" + struct.pack(">I", 0x00010000)
+    sfb[0x20:0x40] = b"HYBRID_FLAG".ljust(0x10, b"\0") + struct.pack(">II", 0x200, 0x10) + b"\0" * 8
+    sfb[0x40:0x60] = b"TITLE_ID".ljust(0x10, b"\0") + struct.pack(">II", 0x210, 0x0A) + b"\0" * 8
+    sfb[0x200:0x201] = b"g"
+    sfb[0x210:0x21A] = b"BLES-99999"
+    open(os.path.join(out, "PS3_DISC.SFB"), "wb").write(bytes(sfb))
     open(os.path.join(g, "PARAM.SFO"), "wb").write(sfo([
         ("APP_VER", "01.00"), ("ATTRIBUTE", 32), ("BOOTABLE", 1), ("CATEGORY", "DG"),
         ("LICENSE", "Sample data for testing only."), ("PARENTAL_LEVEL", 3), ("PS3_SYSTEM_VER", "03.4100"),

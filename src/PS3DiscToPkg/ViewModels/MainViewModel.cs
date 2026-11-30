@@ -27,6 +27,7 @@ public partial class MainViewModel : ObservableObject
     public Func<Task<string?>>? PickFolder { get; set; }
     public Func<Task<string?>>? PickIso { get; set; }
     public Func<Task<string?>>? PickOutputFolder { get; set; }
+    public Func<Task<string?>>? PickKeyFile { get; set; }
 
     [ObservableProperty] private SourceChoice? _selectedSource;
     [ObservableProperty] private GameInfo? _game;
@@ -39,6 +40,15 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _convertToHddGame = true;
     [ObservableProperty] private string _resignCommand = "";
     [ObservableProperty] private bool _showAdvanced;
+    [ObservableProperty] private bool _downloadCover = true;
+    [ObservableProperty] private bool _saveCoverWithPkg = true;
+    [ObservableProperty] private Bitmap? _cover;
+    [ObservableProperty] private bool _needsKey;
+    [ObservableProperty] private string _keyHex = "";
+    [ObservableProperty] private string? _keyInfo;   // e.g. "Decrypted with BLUS30443.ird"
+    private string? _pendingPath;
+    private byte[]? _coverBytes;
+    private int _loadGeneration;
 
     [ObservableProperty] private double _progress;
     [ObservableProperty] private string _progressText = "";
@@ -91,10 +101,11 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void RefreshDrives()
     {
+        if (NeedsKey && _pendingPath != null) { LoadSource(_pendingPath, addToList: false); return; }
         var discs = DiscScanner.Scan();
         foreach (var d in discs)
             if (Sources.All(s => s.Path != d.Root))
-                Sources.Add(new SourceChoice(d.Root, $"Disc drive  ·  {d.Label}"));
+                Sources.Add(new SourceChoice(d.Root, $"Blu-ray drive  ·  {d.Label}"));
         if (discs.Count > 0 && Game == null) SelectedSource = Sources.First(s => s.Path == discs[0].Root);
         else if (discs.Count == 0 && Game == null)
         {
@@ -127,32 +138,38 @@ public partial class MainViewModel : ObservableObject
         if (p != null) OutputFolder = p;
     }
 
-    public void LoadSource(string path, bool addToList = true)
+    public void LoadSource(string path, bool addToList = true, DiscKey? key = null)
     {
         _source?.Dispose();
         _source = null;
-        Game = null; Icon = null; Background = null; LastPackage = null;
+        Game = null; Icon = null; Background = null; LastPackage = null; Cover = null; _coverBytes = null;
+        NeedsKey = false; KeyInfo = null;
         Progress = 0; ProgressText = ""; SpeedText = ""; CurrentFile = "";
+        int generation = ++_loadGeneration;
+        if (addToList) AddToSourceList(path);
         try
         {
-            _source = GameSource.Open(path);
-            var info = DiscConverter.Inspect(_source);
+            var opened = DiscOpener.Open(path, key, AddLog);
+            _source = opened.Source;
+            var info = opened.Info;
             Game = info;
             Icon = info.Icon != null ? new Bitmap(new MemoryStream(info.Icon)) : null;
             Background = info.Background != null ? new Bitmap(new MemoryStream(info.Background)) : null;
             ContentId = DiscConverter.MakeContentId(info);
+            KeyInfo = opened.Key != null ? $"Decrypting with {opened.Key.Source}" : null;
             StatusKind = "ready";
             StatusText = "Ready to convert";
             AddLog($"Loaded {info.Title} [{info.TitleId}] from {path}");
-            if (addToList)
-            {
-                var label = path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) ? $"ISO image  ·  {Path.GetFileName(path)}" : $"Folder  ·  {path}";
-                var existing = Sources.FirstOrDefault(s => s.Path == path);
-                if (existing == null) { existing = new SourceChoice(path, label); Sources.Add(existing); }
-                _suppressSourceLoad = true;
-                SelectedSource = existing;
-                _suppressSourceLoad = false;
-            }
+            _pendingPath = null;
+            if (DownloadCover) _ = FetchCoverAsync(info.TitleId, generation);
+        }
+        catch (DiscKeyRequiredException ex)
+        {
+            _pendingPath = path;
+            NeedsKey = true;
+            StatusKind = "key";
+            StatusText = ex.Message;
+            AddLog(ex.Message);
         }
         catch (Exception ex)
         {
@@ -160,6 +177,77 @@ public partial class MainViewModel : ObservableObject
             StatusText = ex.Message;
             AddLog("Error: " + ex.Message);
         }
+    }
+
+    private void AddToSourceList(string path)
+    {
+        var label = path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) ? $"ISO image  ·  {Path.GetFileName(path)}" : $"Folder  ·  {path}";
+        var existing = Sources.FirstOrDefault(s => s.Path == path);
+        if (existing == null) { existing = new SourceChoice(path, label); Sources.Add(existing); }
+        _suppressSourceLoad = true;
+        SelectedSource = existing;
+        _suppressSourceLoad = false;
+    }
+
+    private async Task FetchCoverAsync(string titleId, int generation)
+    {
+        var bytes = await CoverArt.GetAsync(titleId, s => Dispatcher.UIThread.Post(() => AddLog(s)));
+        if (bytes == null || generation != _loadGeneration) return;
+        try
+        {
+            _coverBytes = bytes;
+            Cover = new Bitmap(new MemoryStream(bytes));
+        }
+        catch (Exception ex) { AddLog("Cover art could not be shown: " + ex.Message); }
+    }
+
+    partial void OnDownloadCoverChanged(bool value)
+    {
+        if (value && Game != null && Cover == null) _ = FetchCoverAsync(Game.TitleId, _loadGeneration);
+    }
+
+    [RelayCommand]
+    private async Task LoadKeyFile()
+    {
+        if (PickKeyFile == null || _pendingPath == null) return;
+        var file = await PickKeyFile();
+        if (file == null) return;
+        try
+        {
+            var key = DiscKeys.FromFile(file);
+            CopyKeyToStore(file);
+            LoadSource(_pendingPath, addToList: false, key: key);
+        }
+        catch (Exception ex) { StatusKind = "key"; StatusText = ex.Message; AddLog("Error: " + ex.Message); }
+    }
+
+    [RelayCommand]
+    private void UseKeyHex()
+    {
+        if (_pendingPath == null) return;
+        try { LoadSource(_pendingPath, addToList: false, key: DiscKeys.FromHex(KeyHex)); }
+        catch (Exception ex) { StatusKind = "key"; StatusText = ex.Message; AddLog("Error: " + ex.Message); }
+    }
+
+    [RelayCommand]
+    private void OpenKeysFolder()
+    {
+        var dir = DiscKeys.KeyFolders().Last();
+        Directory.CreateDirectory(dir);
+        OpenInExplorer(dir, select: null);
+    }
+
+    /// <summary>Remember a key the user picked so the same disc converts in one click next time.</summary>
+    private void CopyKeyToStore(string file)
+    {
+        try
+        {
+            var dir = DiscKeys.KeyFolders().Last();
+            Directory.CreateDirectory(dir);
+            var dest = Path.Combine(dir, Path.GetFileName(file));
+            if (!File.Exists(dest)) File.Copy(file, dest);
+        }
+        catch { /* not important */ }
     }
 
     private bool CanConvert() => Game != null && !IsBusy;
@@ -206,6 +294,12 @@ public partial class MainViewModel : ObservableObject
             await Task.Run(() => DiscConverter.Convert(src, output, options, progress, LogLine, _cts.Token));
             Progress = 100;
             LastPackage = output;
+            if (SaveCoverWithPkg && _coverBytes != null)
+            {
+                var jpg = Path.ChangeExtension(output, ".jpg");
+                try { await File.WriteAllBytesAsync(jpg, _coverBytes); AddLog($"Cover art saved: {Path.GetFileName(jpg)}"); }
+                catch (Exception ex) { AddLog("Could not save cover art: " + ex.Message); }
+            }
             StatusKind = "done";
             StatusText = $"Done! Saved {Path.GetFileName(output)}";
             SpeedText = $"Completed in {sw.Elapsed:hh\\:mm\\:ss}";
@@ -235,15 +329,20 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void OpenOutputFolder()
     {
+        Directory.CreateDirectory(OutputFolder);
+        OpenInExplorer(OutputFolder, LastPackage);
+    }
+
+    private void OpenInExplorer(string folder, string? select)
+    {
         try
         {
-            Directory.CreateDirectory(OutputFolder);
             if (OperatingSystem.IsWindows())
             {
-                var args = LastPackage != null ? $"/select,\"{LastPackage}\"" : $"\"{OutputFolder}\"";
+                var args = select != null ? $"/select,\"{select}\"" : $"\"{folder}\"";
                 Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
             }
-            else Process.Start(new ProcessStartInfo(OutputFolder) { UseShellExecute = true });
+            else Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
         }
         catch (Exception ex) { AddLog("Could not open folder: " + ex.Message); }
     }

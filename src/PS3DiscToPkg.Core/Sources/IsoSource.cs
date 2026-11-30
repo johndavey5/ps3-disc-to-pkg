@@ -3,13 +3,14 @@ using System.Text;
 namespace PS3DiscToPkg.Core.Sources;
 
 /// <summary>
-/// Minimal read-only ISO 9660 reader (with Joliet and multi-extent support)
-/// for decrypted PS3 disc images.
+/// Minimal read-only ISO 9660 reader (with Joliet and multi-extent support).
+/// Works on any <see cref="ISectorReader"/>: an .iso file, a raw Blu-ray drive, or
+/// either of those wrapped in a <see cref="DecryptingSectorReader"/>.
 /// </summary>
 public sealed class IsoSource : IGameSource
 {
     private const int SectorSize = 2048;
-    private readonly FileStream _fs;
+    private readonly ISectorReader _reader;
     private readonly Dictionary<string, IsoNode> _nodes = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class IsoNode
@@ -21,20 +22,25 @@ public sealed class IsoSource : IGameSource
         public List<IsoNode> Children = new();
     }
 
-    public IsoSource(string isoPath)
+    public IsoSource(string isoPath) : this(new FileSectorReader(isoPath)) { }
+
+    public IsoSource(ISectorReader reader)
     {
-        Description = isoPath;
-        _fs = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
-        Load();
+        _reader = reader;
+        Description = reader.Description;
+        try { Load(); }
+        catch { reader.Dispose(); throw; }
     }
+
+    /// <summary>The underlying sector reader (lets callers detect decryption etc.).</summary>
+    public ISectorReader Reader => _reader;
 
     public string Description { get; }
 
     private byte[] ReadSectors(long lba, int count)
     {
         var buf = new byte[count * SectorSize];
-        _fs.Position = lba * SectorSize;
-        _fs.ReadExactly(buf);
+        _reader.Read(lba, buf);
         return buf;
     }
 
@@ -125,7 +131,7 @@ public sealed class IsoSource : IGameSource
     {
         var node = Find(path);
         if (node == null || node.IsDirectory) throw new FileNotFoundException("File not found in ISO", path);
-        return new ExtentStream(Description, node.Extents);
+        return new ExtentStream(_reader, node.Extents);
     }
 
     public IReadOnlyList<SourceEntry> List(string directory)
@@ -146,19 +152,23 @@ public sealed class IsoSource : IGameSource
         return result;
     }
 
-    public void Dispose() => _fs.Dispose();
+    public void Dispose() => _reader.Dispose();
 
-    /// <summary>Read-only stream over a list of ISO extents.</summary>
+    /// <summary>Read-only stream over a list of ISO extents (reads whole sectors, up to 1 MiB at a time).</summary>
     private sealed class ExtentStream : Stream
     {
-        private readonly FileStream _fs;
+        private const int ChunkSectors = 512;
+        private readonly ISectorReader _reader;
         private readonly List<(long Lba, long Length)> _extents;
         private readonly long _length;
+        private readonly byte[] _chunk = new byte[ChunkSectors * SectorSize];
+        private long _chunkSector = -1;
+        private int _chunkCount;
         private long _pos;
 
-        public ExtentStream(string isoPath, List<(long, long)> extents)
+        public ExtentStream(ISectorReader reader, List<(long, long)> extents)
         {
-            _fs = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+            _reader = reader;
             _extents = extents;
             _length = extents.Sum(e => e.Item2);
         }
@@ -167,17 +177,26 @@ public sealed class IsoSource : IGameSource
 
         public override int Read(Span<byte> buffer)
         {
-            if (_pos >= _length) return 0;
+            if (_pos >= _length || buffer.Length == 0) return 0;
             long rel = _pos;
             foreach (var (lba, len) in _extents)
             {
                 if (rel < len)
                 {
-                    int n = (int)Math.Min(buffer.Length, len - rel);
-                    _fs.Position = lba * SectorSize + rel;
-                    int read = _fs.Read(buffer[..n]);
-                    _pos += read;
-                    return read;
+                    long sector = lba + rel / SectorSize;
+                    int inSector = (int)(rel % SectorSize);
+                    if (sector < _chunkSector || sector >= _chunkSector + _chunkCount)
+                    {
+                        long extentSectors = (len + SectorSize - 1) / SectorSize;
+                        _chunkCount = (int)Math.Min(ChunkSectors, lba + extentSectors - sector);
+                        _reader.Read(sector, _chunk.AsSpan(0, _chunkCount * SectorSize));
+                        _chunkSector = sector;
+                    }
+                    int chunkOff = (int)(sector - _chunkSector) * SectorSize + inSector;
+                    int n = (int)Math.Min(Math.Min(buffer.Length, len - rel), _chunkCount * SectorSize - chunkOff);
+                    _chunk.AsSpan(chunkOff, n).CopyTo(buffer);
+                    _pos += n;
+                    return n;
                 }
                 rel -= len;
             }
@@ -198,6 +217,5 @@ public sealed class IsoSource : IGameSource
         };
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) _fs.Dispose(); base.Dispose(disposing); }
     }
 }

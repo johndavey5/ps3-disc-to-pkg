@@ -5,7 +5,7 @@
         x:DataType="vm:MainViewModel"
         Title="PS3 Disc to PKG"
         Icon="/Assets/app.ico"
-        Width="1060" Height="720" MinWidth="900" MinHeight="640"
+        Width="1100" Height="770" MinWidth="940" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         Background="#0F1222"
         FontFamily="avares://Avalonia.Fonts.Inter/Assets#Inter">
@@ -16,6 +16,8 @@
     <StreamGeometry x:Key="RefreshIcon">M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z</StreamGeometry>
     <StreamGeometry x:Key="BoltIcon">M11,15H6L13,1V9H18L11,23V15Z</StreamGeometry>
     <StreamGeometry x:Key="CheckIcon">M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z</StreamGeometry>
+    <StreamGeometry x:Key="KeyIcon">M7,14A2,2 0 0,1 5,12A2,2 0 0,1 7,10A2,2 0 0,1 9,12A2,2 0 0,1 7,14M12.65,10C11.83,7.67 9.61,6 7,6A6,6 0 0,0 1,12A6,6 0 0,0 7,18C9.61,18 11.83,16.33 12.65,14H17V18H21V14H23V10H12.65Z</StreamGeometry>
+    <StreamGeometry x:Key="LockOpenIcon">M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H15V6A3,3 0 0,0 12,3A3,3 0 0,0 9,6H7A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,17A2,2 0 0,0 14,15A2,2 0 0,0 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17Z</StreamGeometry>
     <StreamGeometry x:Key="GearIcon">M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z</StreamGeometry>
   </Window.Resources>
 
@@ -87,20 +89,51 @@
 
             <!-- empty state -->
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" IsVisible="{Binding !HasGame}">
-              <PathIcon Data="{StaticResource DiscIcon}" Width="72" Height="72" Foreground="#3A4470" />
-              <TextBlock Text="No game loaded" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-              <TextBlock Text="{Binding StatusText}" Classes="muted" TextWrapping="Wrap" MaxWidth="440" TextAlignment="Center" />
+              <StackPanel Spacing="12" IsVisible="{Binding !NeedsKey}">
+                <PathIcon Data="{StaticResource DiscIcon}" Width="72" Height="72" Foreground="#3A4470" />
+                <TextBlock Text="No game loaded" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding StatusText}" Classes="muted" TextWrapping="Wrap" MaxWidth="440" TextAlignment="Center" />
+              </StackPanel>
+
+              <!-- encrypted disc: ask for the disc key -->
+              <StackPanel Spacing="12" IsVisible="{Binding NeedsKey}" MaxWidth="560">
+                <Border Width="76" Height="76" CornerRadius="38" Background="#2A2033" HorizontalAlignment="Center">
+                  <PathIcon Data="{StaticResource KeyIcon}" Width="38" Height="38" Foreground="#FF8A3D" />
+                </Border>
+                <TextBlock Text="Encrypted PS3 disc" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" TextAlignment="Center"
+                           Text="PS3 discs are encrypted. Give the app this disc's key once and it will decrypt it while converting." />
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                  <Button Classes="ghost" Command="{Binding LoadKeyFileCommand}" Background="#3A2A20">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Data="{StaticResource KeyIcon}" Width="16" Height="16" Foreground="#FFB07A" />
+                      <TextBlock Text="Load key file (.ird / .dkey)" />
+                    </StackPanel>
+                  </Button>
+                  <Button Classes="ghost" Command="{Binding OpenKeysFolderCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Data="{StaticResource FolderIcon}" Width="14" Height="14" />
+                      <TextBlock Text="Keys folder" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto" Width="460">
+                  <TextBox Text="{Binding KeyHex}" Watermark="…or paste the 32-character disc key"
+                           FontFamily="Consolas,Menlo,monospace" FontSize="12" />
+                  <Button Grid.Column="1" Classes="ghost" Margin="8,0,0,0" Content="Use key" Command="{Binding UseKeyHexCommand}" />
+                </Grid>
+              </StackPanel>
             </StackPanel>
 
             <!-- game details -->
             <Grid Margin="22" RowDefinitions="Auto,*" IsVisible="{Binding HasGame}">
               <TextBlock Classes="h2" Text="2 · GAME" />
-              <Grid Grid.Row="1" ColumnDefinitions="Auto,*" VerticalAlignment="Bottom">
+              <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Bottom">
                 <Border CornerRadius="10" ClipToBounds="True" BoxShadow="0 8 24 0 #80000000" VerticalAlignment="Bottom">
-                  <Image Source="{Binding Icon}" Width="320" Height="176" Stretch="UniformToFill" />
+                  <Image Source="{Binding Icon}" Width="256" Height="141" Stretch="UniformToFill" />
                 </Border>
-                <StackPanel Grid.Column="1" Margin="22,0,0,0" Spacing="8" VerticalAlignment="Bottom">
-                  <TextBlock Text="{Binding Game.Title, FallbackValue=''}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
+                <StackPanel Grid.Column="1" Margin="18,0,0,0" Spacing="6" VerticalAlignment="Bottom">
+                  <TextBlock Text="{Binding Game.Title, FallbackValue=''}" FontSize="22" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                   <WrapPanel>
                     <Border Classes="chip" Background="#2B3A78" Margin="0,0,6,6">
                       <TextBlock Text="{Binding Game.TitleId, FallbackValue=''}" FontWeight="SemiBold" FontSize="12" />
@@ -118,10 +151,22 @@
                       <TextBlock FontSize="12" Text="{Binding GameFiles}" />
                     </Border>
                   </WrapPanel>
+                  <Border Classes="chip" Background="#203A2C" HorizontalAlignment="Left"
+                          IsVisible="{Binding KeyInfo, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Data="{StaticResource LockOpenIcon}" Width="12" Height="12" Foreground="#2FD47A" />
+                      <TextBlock Text="{Binding KeyInfo}" FontSize="12" Foreground="#9FF0C4" />
+                    </StackPanel>
+                  </Border>
                   <TextBlock Classes="muted" FontSize="12">
                     <Run Text="Installs to " /><Run Text="{Binding InstallPath}" FontFamily="Consolas,Menlo,monospace" Foreground="#C9D3FF" />
                   </TextBlock>
                 </StackPanel>
+                <Border Grid.Column="2" Margin="16,0,0,0" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Bottom"
+                        BoxShadow="0 8 24 0 #80000000" IsVisible="{Binding Cover, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        ToolTip.Tip="Cover art from GameTDB">
+                  <Image Source="{Binding Cover}" Height="141" MaxWidth="120" Stretch="Uniform" />
+                </Border>
               </Grid>
             </Grid>
           </Grid>
@@ -191,6 +236,12 @@
               <TextBox Text="{Binding ContentId}" FontFamily="Consolas,Menlo,monospace" FontSize="12" />
               <CheckBox IsChecked="{Binding ConvertToHddGame}">
                 <TextBlock Text="Make bootable from XMB (CATEGORY DG → HG)" TextWrapping="Wrap" FontSize="12" />
+              </CheckBox>
+              <CheckBox IsChecked="{Binding DownloadCover}">
+                <TextBlock Text="Download cover art automatically (GameTDB)" TextWrapping="Wrap" FontSize="12" />
+              </CheckBox>
+              <CheckBox IsChecked="{Binding SaveCoverWithPkg}">
+                <TextBlock Text="Save cover art next to the PKG (.jpg)" TextWrapping="Wrap" FontSize="12" />
               </CheckBox>
               <TextBlock Text="EBOOT re-sign command (optional)" FontSize="12" Classes="muted" />
               <TextBox Text="{Binding ResignCommand}" FontSize="12" Watermark="e.g. &quot;C:\tools\resign.bat&quot; {in} {out}" />

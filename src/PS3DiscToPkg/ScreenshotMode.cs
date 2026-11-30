@@ -12,7 +12,8 @@ namespace PS3DiscToPkg;
 /// </summary>
 internal static class ScreenshotMode
 {
-    public static void Attach(Window window, MainViewModel vm, string outDir, string source)
+    public static void Attach(Window window, MainViewModel vm, string outDir, string source,
+        string? encryptedIso = null, string? keyFile = null)
     {
         Directory.CreateDirectory(outDir);
         window.Opened += async (_, _) =>
@@ -22,7 +23,8 @@ internal static class ScreenshotMode
 
             vm.OutputFolder = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(source)))!, "PS3 PKG");
             vm.LoadSource(source);
-            await Task.Delay(800);
+            for (int i = 0; i < 50 && vm.Cover == null; i++) await Task.Delay(100); // wait for cover art
+            await Task.Delay(500);
             Shot(window, outDir, "02-game-loaded.png");
 
             vm.ShowAdvanced = true;
@@ -38,8 +40,19 @@ internal static class ScreenshotMode
             await Task.Delay(800);
             Shot(window, outDir, "05-done.png");
 
-            vm.LoadSource(Path.Combine(outDir, "does-not-exist"));
-            await Task.Delay(500);
+            if (encryptedIso != null && keyFile != null)
+            {
+                vm.Log.Clear();
+                vm.LoadSource(encryptedIso);
+                await Task.Delay(800);
+                Shot(window, outDir, "06-encrypted-disc-needs-key.png");
+
+                vm.AddLog($"Key file selected: {Path.GetFileName(keyFile)}");
+                vm.LoadSource(encryptedIso, addToList: false, key: PS3DiscToPkg.Core.DiscKeys.FromFile(keyFile));
+                for (int i = 0; i < 50 && vm.Cover == null; i++) await Task.Delay(100);
+                await Task.Delay(500);
+                Shot(window, outDir, "07-decrypted-with-key.png");
+            }
             (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
         };
     }

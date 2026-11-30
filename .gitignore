@@ -4,3 +4,6 @@ publish/
 *.user
 .vs/
 *.pkg
+keys/
+*.ird
+*.dkey
