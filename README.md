@@ -306,6 +306,12 @@ ps3disc2pkg-cli.exe E:\ "D:\PKG\Big Game.pkg" --no-split
 ps3disc2pkg-cli.exe E:\ --update
 ```
 
+```bash
+ps3disc2pkg-cli.exe --check-updates BLUS31156
+```
+
+`--check-updates` only shows what Sony's update server lists for a title ID (version, size, firmware and URL of each update) and downloads nothing. It's handy for checking a game, or for troubleshooting the update check.
+
 Large packages are split for FAT32 by default. Use `--no-split` for one file, or `--part-size <MiB>` for a different part size.
 
 ```bash
@@ -324,6 +330,7 @@ The GUI also accepts a path as its first argument: `PS3DiscToPkg.exe "D:\GAMES\M
 | *"Windows refused raw access to E:"* | Close other programs that use the drive (players, burning tools), then try again. Running as administrator can help. |
 | *"Could not read sector … after 5 attempts"* | The disc is dirty or scratched, or the drive can't read PS3 discs. Clean the disc, or try another BD drive. |
 | *"Encrypted data can only be decrypted from a Blu-ray drive or an .iso image"* | A copied folder of an encrypted disc can't be decrypted (the sector layout is lost). Convert from the disc or an ISO instead. |
+| *"Up to date"* although the game has updates | The Activity log shows what the server answered (*"Update server for BLUS31156: HTTPS 200, … update(s) listed"*). Run `ps3disc2pkg-cli.exe --check-updates <TITLE ID>` and compare. Check that the title ID shown in the app matches your disc's region (for example BLUS31156 for GTA V US, BLES01807 for EU). |
 | *"Update check failed – see Activity"* | The Activity log shows the exact reason after *"Could not connect to the PlayStation update server:"*. Check your internet connection, firewall and antivirus (some HTTPS-scanning antivirus tools block Sony's servers), then click **Check for updates** again. The conversion still works without the update. |
 | *"Update … failed its SHA-1 check"* | The download was damaged. Convert again and it will be downloaded again. |
 | Updated game asks for a newer firmware | The update needs the firmware shown in the log (`PS3_SYSTEM_VER`). Update your CFW/HEN, or untick the update box to convert the disc version. |

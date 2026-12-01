@@ -62,3 +62,36 @@ public class SonyTlsTests
         Assert.Equal(new[] { "01.01" }, GameUpdates.ParseVersionXml(xml).Select(p => p.Version));
     }
 }
+
+public class UpdateListParsingTests
+{
+    [Fact]
+    public void WebPageIsNotTreatedAsNoUpdates() =>
+        Assert.Throws<FormatException>(() => GameUpdates.ParseVersionXmlDetailed("<html><body>Access denied</body></html>"));
+
+    [Fact]
+    public void GarbageIsNotTreatedAsNoUpdates() =>
+        Assert.Throws<FormatException>(() => GameUpdates.ParseVersionXmlDetailed("Service temporarily unavailable"));
+
+    [Fact]
+    public void ByteOrderMarkAndNestedElementsAreHandled()
+    {
+        var xml = "﻿<?xml version=\"1.0\"?><titlepatch status=\"alive\" titleid=\"BLUS31156\"><tag name=\"BLUS31156_T28\">" +
+                  "<package version=\"01.27\" size=\"5\" sha1sum=\"ab\" url=\"http://b0.ww.np.dl.playstation.net/a.pkg\" ps3_system_ver=\"04.8100\" drm_type=\"local\">" +
+                  "<paramsfo><TITLE>Grand Theft Auto V</TITLE></paramsfo></package></tag></titlepatch>";
+        var (pkgs, listed) = GameUpdates.ParseVersionXmlDetailed(xml);
+        Assert.Equal(1, listed);
+        Assert.Equal("01.27", Assert.Single(pkgs).Version);
+    }
+
+    [Fact]
+    public void AlternativeUrlElementIsUsedWhenMainUrlIsNotAllowed()
+    {
+        var xml = "<titlepatch titleid=\"X\"><tag name=\"t\"><package version=\"01.01\" size=\"1\" sha1sum=\"a\" url=\"http://mirror.example.com/a.pkg\">" +
+                  "<url url=\"http://b0.ww.np.dl.playstation.net/a.pkg\" size=\"2\" sha1sum=\"b\"/></package></tag></titlepatch>";
+        var p = Assert.Single(GameUpdates.ParseVersionXml(xml));
+        Assert.Equal("http://b0.ww.np.dl.playstation.net/a.pkg", p.Url);
+        Assert.Equal(2, p.Size);
+        Assert.Equal("b", p.Sha1);
+    }
+}

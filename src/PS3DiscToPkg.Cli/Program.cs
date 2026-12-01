@@ -6,6 +6,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine("""
         usage: ps3disc2pkg-cli <drive|folder|iso> [output.pkg] [options]
                ps3disc2pkg-cli --scan                list PS3 discs in optical drives
+               ps3disc2pkg-cli --check-updates <TITLE ID>   show the official updates for a game
 
         options:
           --key <file|hex>      disc key for encrypted discs/ISOs (.ird, .dkey or 32 hex chars).
@@ -19,6 +20,24 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
           --part-size <MiB>     split part size (default: just under 4 GiB, for FAT32)
         """);
     return 1;
+}
+if (args[0] == "--check-updates" && args.Length > 1)
+{
+    // Diagnostic: show exactly what the PlayStation update server returns for a title ID.
+    try
+    {
+        var info = await GameUpdates.CheckAsync(args[1].Trim().ToUpperInvariant().Replace("-", ""));
+        Console.WriteLine($"Update server: {info.ServerAnswer}");
+        if (info.Latest == null) Console.WriteLine("No updates listed.");
+        foreach (var p in info.Packages)
+            Console.WriteLine($"  v{p.Version}  {Format.Bytes(p.Size),10}  firmware {Firmware.Pretty(p.SystemVersion)}+  {p.Url}");
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine("ERROR: " + ex.Message);
+        return 2;
+    }
 }
 if (args[0] == "--scan")
 {
@@ -57,6 +76,7 @@ try
     {
         Console.WriteLine($"Checking for updates to {disc.Info.TitleId}...");
         var info = await GameUpdates.CheckAsync(disc.Info.TitleId);
+        Console.WriteLine($"Update server: {info.ServerAnswer}");
         if (info.Latest == null) Console.WriteLine("No updates: the disc is already the latest version.");
         else
         {

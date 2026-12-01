@@ -281,6 +281,7 @@ public partial class MainViewModel : ObservableObject
             var info = await GameUpdates.CheckAsync(titleId);
             if (generation != _loadGeneration) return;
             Updates = info;
+            AddLog($"Update server for {titleId}: {info.ServerAnswer}");
             if (info.Latest == null)
             {
                 UpdateStatus = $"Up to date (v{Game.AppVersion})";

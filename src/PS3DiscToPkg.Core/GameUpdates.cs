@@ -16,6 +16,8 @@ public sealed record UpdatePackage(string Version, long Size, string? Sha1, stri
 
 public sealed record UpdateInfo(string TitleId, IReadOnlyList<UpdatePackage> Packages)
 {
+    /// <summary>What the server actually answered, for the log (e.g. "HTTPS 200, 3.1 KB, 21 updates listed").</summary>
+    public string ServerAnswer { get; init; } = "";
     public UpdatePackage? Latest => Packages.Count > 0 ? Packages[^1] : null;
     public long TotalSize => Packages.Sum(p => p.Size);
     /// <summary>Highest firmware any of the updates needs, e.g. "04.81".</summary>
@@ -100,64 +102,111 @@ public static class GameUpdates
     {
         if (!Regex.IsMatch(titleId, "^[A-Z]{4}[0-9]{5}$")) throw new ArgumentException("Invalid title ID.", nameof(titleId));
         var url = $"{BaseUrl.TrimEnd('/')}/{titleId}/{titleId}-ver.xml";
-        try
+
+        var first = await AskAsync(url, isFallback: false, ct);
+        if (first.Info != null) return first.Info with { TitleId = titleId };
+
+        // HTTPS didn't give a usable answer. Some networks / Windows setups can't complete TLS with
+        // Sony's old servers, so try plain HTTP - but only trust it if it returns a real update list.
+        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            return new UpdateInfo(titleId, await GetListAsync(url, ct));
+            var second = await AskAsync("http://" + url["https://".Length..], isFallback: true, ct);
+            if (second.Info != null) return second.Info with { TitleId = titleId };
+            throw new IOException($"{first.Error} (plain HTTP retry: {second.Error})");
         }
-        catch (IOException first) when (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !ct.IsCancellationRequested)
-        {
-            // Some networks / Windows setups can't complete TLS with Sony's old servers: try plain HTTP.
-            try { return new UpdateInfo(titleId, await GetListAsync("http://" + url["https://".Length..], ct)); }
-            catch (IOException) { throw first; }
-        }
+        throw new IOException(first.Error);
     }
 
-    private static async Task<IReadOnlyList<UpdatePackage>> GetListAsync(string url, CancellationToken ct)
+    private sealed record Answer(UpdateInfo? Info, string? Error);
+
+    /// <summary>
+    /// One request. Returns an <see cref="UpdateInfo"/> only for a definite answer:
+    /// a 404 or empty body over HTTPS (= no updates), or a real &lt;titlepatch&gt; list.
+    /// Anything else (connection errors, other status codes, HTML pages) is an error.
+    /// </summary>
+    private static async Task<Answer> AskAsync(string url, bool isFallback, CancellationToken ct)
     {
+        string scheme = url.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "HTTPS" : "HTTP";
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
         HttpResponseMessage resp;
         try { resp = await Http.Value.GetAsync(url, cts.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new IOException("The PlayStation update server did not answer in time.");
+            return new Answer(null, "The PlayStation update server did not answer in time");
         }
         catch (HttpRequestException ex)
         {
-            throw new IOException($"Could not connect to the PlayStation update server: {Describe(ex)}", ex);
+            return new Answer(null, $"Could not connect to the PlayStation update server: {Describe(ex)}");
         }
         using (resp)
         {
-            if (resp.StatusCode == HttpStatusCode.NotFound) return Array.Empty<UpdatePackage>();
+            int code = (int)resp.StatusCode;
+            if (resp.StatusCode == HttpStatusCode.NotFound && !isFallback)
+                return new Answer(new UpdateInfo("", Array.Empty<UpdatePackage>()) { ServerAnswer = $"{scheme} 404 (no update list for this game)" }, null);
             if (!resp.IsSuccessStatusCode)
-                throw new IOException($"The PlayStation update server answered {(int)resp.StatusCode} {resp.ReasonPhrase}.");
-            var xml = await resp.Content.ReadAsStringAsync(cts.Token);
-            try { return ParseVersionXml(xml); }
-            catch (System.Xml.XmlException)
+                return new Answer(null, $"The PlayStation update server answered {scheme} {code} {resp.ReasonPhrase}");
+
+            var body = await resp.Content.ReadAsStringAsync(cts.Token);
+            var size = Format.Bytes(System.Text.Encoding.UTF8.GetByteCount(body));
+            if (string.IsNullOrWhiteSpace(body))
             {
-                // Sony answers some titles with a non-XML body meaning "no updates".
-                return Array.Empty<UpdatePackage>();
+                return isFallback
+                    ? new Answer(null, $"{scheme} {code} with an empty answer")
+                    : new Answer(new UpdateInfo("", Array.Empty<UpdatePackage>()) { ServerAnswer = $"{scheme} {code}, empty answer (no updates)" }, null);
+            }
+            try
+            {
+                var (packages, listed) = ParseVersionXmlDetailed(body);
+                var answer = $"{scheme} {code}, {size}, {listed} update(s) listed";
+                if (listed > packages.Count) answer += $", {listed - packages.Count} ignored (not hosted by playstation.net)";
+                return new Answer(new UpdateInfo("", packages) { ServerAnswer = answer }, null);
+            }
+            catch (FormatException ex)
+            {
+                var snippet = Regex.Replace(body.Trim(), @"\s+", " ");
+                if (snippet.Length > 80) snippet = snippet[..80] + "…";
+                return new Answer(null, $"The update server sent something that isn't an update list ({scheme} {code}, {ex.Message}): \"{snippet}\"");
             }
         }
     }
 
-    /// <summary>Parse a <c>-ver.xml</c> document: titlepatch/tag/package[@version,@size,@sha1sum,@url,@ps3_system_ver].</summary>
-    public static IReadOnlyList<UpdatePackage> ParseVersionXml(string xml)
+    /// <summary>Parse a <c>-ver.xml</c> document; also returns how many packages were listed before filtering.</summary>
+    public static (IReadOnlyList<UpdatePackage> Packages, int Listed) ParseVersionXmlDetailed(string xml)
     {
-        if (string.IsNullOrWhiteSpace(xml)) return Array.Empty<UpdatePackage>();
-        var doc = XDocument.Parse(xml);
-        return doc.Descendants("package")
-            .Select(p => new UpdatePackage(
-                (string?)p.Attribute("version") ?? "",
-                long.TryParse((string?)p.Attribute("size"), out var size) ? size : 0,
-                (string?)p.Attribute("sha1sum"),
-                (string?)p.Attribute("url") ?? "",
-                (string?)p.Attribute("ps3_system_ver")))
-            .Where(p => Uri.TryCreate(p.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https") && IsAllowedPackageHost(u.Host))
+        if (string.IsNullOrWhiteSpace(xml)) return (Array.Empty<UpdatePackage>(), 0);
+        XDocument doc;
+        try { doc = XDocument.Parse(xml.Trim('\uFEFF', ' ', '\r', '\n', '\t')); }
+        catch (System.Xml.XmlException) { throw new FormatException("not XML"); }
+        if (doc.Root?.Name.LocalName != "titlepatch") throw new FormatException($"unexpected <{doc.Root?.Name.LocalName}> document");
+        var all = doc.Root.Descendants().Where(e => e.Name.LocalName == "package").ToList();
+        var packages = all
+            .Select(p =>
+            {
+                var url = (string?)p.Attribute("url") ?? "";
+                long.TryParse((string?)p.Attribute("size"), out var size);
+                var sha = (string?)p.Attribute("sha1sum");
+                // Some entries carry an alternative <url url=".." size=".." sha1sum=".."/> child.
+                if (!IsAllowedUrl(url) && p.Elements().FirstOrDefault(e => e.Name.LocalName == "url") is { } alt && IsAllowedUrl((string?)alt.Attribute("url")))
+                {
+                    url = (string)alt.Attribute("url")!;
+                    long.TryParse((string?)alt.Attribute("size"), out size);
+                    sha = (string?)alt.Attribute("sha1sum") ?? sha;
+                }
+                return new UpdatePackage((string?)p.Attribute("version") ?? "", size, sha, url, (string?)p.Attribute("ps3_system_ver"));
+            })
+            .Where(p => IsAllowedUrl(p.Url))
             .GroupBy(p => p.Version).Select(g => g.Last())
             .OrderBy(p => p.Version, StringComparer.Ordinal)
             .ToList();
+        return (packages, all.Count);
     }
+
+    private static bool IsAllowedUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https") && IsAllowedPackageHost(u.Host);
+
+    /// <summary>Parse a <c>-ver.xml</c> document: titlepatch/tag/package[@version,@size,@sha1sum,@url,@ps3_system_ver].</summary>
+    public static IReadOnlyList<UpdatePackage> ParseVersionXml(string xml) => ParseVersionXmlDetailed(xml).Packages;
 
     /// <summary>Update packages may only come from Sony's servers (or the test server set via PS3D2P_UPDATE_BASE).</summary>
     public static bool IsAllowedPackageHost(string host) =>
