@@ -14,6 +14,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
           --keep-category       don't change CATEGORY DG -> HG
           --resign "<cmd>"      external EBOOT re-sign command ({in} {out} {contentid})
           --cover               also download cover art and save it next to the PKG
+          --update              download the latest official game update and merge it into the PKG
           --no-split            write one .pkg even if it is larger than 4 GB
           --part-size <MiB>     split part size (default: just under 4 GiB, for FAT32)
         """);
@@ -27,7 +28,7 @@ if (args[0] == "--scan")
 var opts = new ConvertOptions();
 string? output = null;
 DiscKey? key = null;
-bool cover = false;
+bool cover = false, update = false;
 try
 {
     for (int i = 1; i < args.Length; i++)
@@ -38,6 +39,7 @@ try
             case "--keep-category": opts.ConvertToHddGame = false; break;
             case "--resign": opts.EbootResignCommand = args[++i]; break;
             case "--cover": cover = true; break;
+            case "--update": update = true; break;
             case "--no-split": opts.SplitForFat32 = false; break;
             case "--part-size": opts.PartSize = long.Parse(args[++i]) * 1024 * 1024; break;
             case "--key":
@@ -51,6 +53,25 @@ try
     var disc = DiscOpener.Open(args[0], key, Console.WriteLine);
     using var src = disc.Source;
     output ??= DiscConverter.SuggestFileName(disc.Info);
+    if (update)
+    {
+        Console.WriteLine($"Checking for updates to {disc.Info.TitleId}...");
+        var info = await GameUpdates.CheckAsync(disc.Info.TitleId);
+        if (info.Latest == null) Console.WriteLine("No updates: the disc is already the latest version.");
+        else
+        {
+            Console.WriteLine($"Latest version: {info.Latest.Version} ({info.Packages.Count} update(s), {Format.Bytes(info.TotalSize)})" +
+                              (info.RequiredFirmware != null ? $", needs firmware {Firmware.Pretty(info.RequiredFirmware)}+" : ""));
+            int lastDl = -1;
+            var dlProgress = new Progress<DownloadProgress>(d =>
+            {
+                int pct = d.BytesTotal > 0 ? (int)(d.BytesDone * 100 / d.BytesTotal) : 0;
+                if (pct != lastDl) { lastDl = pct; Console.Write($"\r  [{d.Index + 1}/{d.Count}] {d.FileName} {pct,3}%   "); }
+            });
+            opts.UpdatePackages = await GameUpdates.DownloadAsync(info, dlProgress, s => Console.WriteLine("\r" + s));
+            Console.WriteLine();
+        }
+    }
     int lastPct = -1;
     var progress = new Progress<PkgProgress>(p =>
     {

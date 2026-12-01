@@ -18,7 +18,7 @@ public static class CoverArt
         {
             Timeout = TimeSpan.FromSeconds(15),
         };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("PS3DiscToPkg/1.2 (+https://github.com/johndavey5/ps3-disc-to-pkg)");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("PS3DiscToPkg/1.3 (+https://github.com/johndavey5/ps3-disc-to-pkg)");
         return c;
     });
 

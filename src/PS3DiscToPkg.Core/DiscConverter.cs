@@ -42,6 +42,11 @@ public sealed class ConvertOptions
     /// </summary>
     public bool SplitForFat32 { get; set; } = true;
     public long PartSize { get; set; } = SplitFileStream.DefaultPartSize;
+    /// <summary>
+    /// Official update packages (from <see cref="GameUpdates.DownloadAsync"/>), oldest first.
+    /// Their files are merged over the disc's files, so the PKG installs the updated game.
+    /// </summary>
+    public IReadOnlyList<string>? UpdatePackages { get; set; }
 }
 
 /// <summary>What a conversion produced.</summary>
@@ -143,8 +148,40 @@ public static class DiscConverter
         log($"Content ID: {contentId}");
         log($"Install folder on PS3: /dev_hdd0/game/{titleId}/");
 
+        // Open official updates (merged over the disc files further down).
+        var updates = new List<RetailPkg>();
+        foreach (var path in options.UpdatePackages ?? Array.Empty<string>())
+        {
+            try { updates.Add(new RetailPkg(path)); }
+            catch { updates.ForEach(u => u.Dispose()); throw; }
+        }
+        string? updAppVer = null, updSysVer = null;
+        foreach (var u in updates)
+        {
+            var sfoEntry = u.Entries.FirstOrDefault(e => e.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase));
+            if (sfoEntry == null) continue;
+            var usfo = SfoFile.Parse(u.Read(sfoEntry.Offset, (int)sfoEntry.Size));
+            updAppVer = usfo.GetString("APP_VER") ?? updAppVer;
+            var sv = usfo.GetString("PS3_SYSTEM_VER");
+            if (sv != null && (updSysVer == null || string.CompareOrdinal(sv, updSysVer) > 0)) updSysVer = sv;
+        }
+
         // Patch PARAM.SFO
         var sfo = SfoFile.Parse(src.ReadAll("PS3_GAME/PARAM.SFO"));
+        if (updates.Count > 0)
+        {
+            if (updAppVer != null)
+            {
+                log($"PARAM.SFO: APP_VER {sfo.GetString("APP_VER")} -> {updAppVer} (updated)");
+                sfo.SetString("APP_VER", updAppVer);
+            }
+            var discSys = sfo.GetString("PS3_SYSTEM_VER");
+            if (updSysVer != null && (discSys == null || string.CompareOrdinal(updSysVer, discSys) > 0))
+            {
+                sfo.SetString("PS3_SYSTEM_VER", updSysVer);
+                log($"PARAM.SFO: PS3_SYSTEM_VER -> {updSysVer} (the update needs firmware {Firmware.Pretty(updSysVer)} or newer)");
+            }
+        }
         if (options.ConvertToHddGame && sfo.GetString("CATEGORY") == "DG")
         {
             sfo.SetString("CATEGORY", "HG");
@@ -206,6 +243,8 @@ public static class DiscConverter
                 }
             }
 
+            if (updates.Count > 0) MergeUpdates(items, updates, log);
+
             var dir = Path.GetDirectoryName(Path.GetFullPath(outputPkg))!;
             Directory.CreateDirectory(dir);
             long needed = items.Sum(i => i.Size) + 1024 * 1024 * 16;
@@ -256,8 +295,60 @@ public static class DiscConverter
         }
         finally
         {
+            updates.ForEach(u => u.Dispose());
             if (tempDir != null) try { Directory.Delete(tempDir, true); } catch { }
         }
+    }
+
+    /// <summary>Overlay the files of each update (oldest first) on the disc's item list.</summary>
+    private static void MergeUpdates(List<PkgItem> items, List<RetailPkg> updates, Action<string> log)
+    {
+        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < items.Count; i++) index[items[i].Name] = i;
+        var newDirs = new List<PkgItem>();
+        var newFiles = new List<PkgItem>();
+
+        void EnsureDir(string name)
+        {
+            if (name.Length == 0 || index.ContainsKey(name)) return;
+            int slash = name.LastIndexOf('/');
+            if (slash > 0) EnsureDir(name[..slash]);
+            index[name] = -1;
+            newDirs.Add(new PkgItem { Name = name, IsDirectory = true });
+        }
+
+        foreach (var u in updates)
+        {
+            int replaced = 0, added = 0;
+            foreach (var e in u.Entries)
+            {
+                var name = e.Name.Trim('/');
+                if (name.Length == 0) continue;
+                if (e.IsDirectory) { EnsureDir(name); continue; }
+                if (name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)) continue; // merged into the disc's SFO
+                int slash = name.LastIndexOf('/');
+                if (slash > 0) EnsureDir(name[..slash]);
+
+                var pkg = u;
+                var entry = e;
+                uint type = PkgItem.TypeRaw;
+                if (name.EndsWith("EBOOT.BIN", StringComparison.OrdinalIgnoreCase) && e.Size >= 0x200 &&
+                    IsNpdrmSelf(pkg.Read(e.Offset, 0x200)))
+                    type = PkgItem.TypeNpdrmSelf;
+                var item = new PkgItem { Name = name, Size = e.Size, Open = () => pkg.OpenEntry(entry), Type = type };
+
+                if (index.TryGetValue(name, out int at) && at >= 0) { items[at] = item; replaced++; }
+                else
+                {
+                    var existingNew = newFiles.FindIndex(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (existingNew >= 0) newFiles[existingNew] = item; else { newFiles.Add(item); index[name] = -1; }
+                    added++;
+                }
+            }
+            log($"Merged update {Path.GetFileName(u.Path)} (replaced {replaced}, added {added} file(s)).");
+        }
+        items.AddRange(newDirs);
+        items.AddRange(newFiles);
     }
 
     private static string InstallNotes(string pkgName, IReadOnlyList<string> parts) => $"""

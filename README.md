@@ -33,6 +33,7 @@
   - a game folder ("JB folder" format, with `PS3_GAME` inside it)
   - a decrypted `.iso` image (ISO 9660 and Joliet, with support for files over 4 GB)
   - an **encrypted** `.iso` image (for example a redump dump) plus its key
+- **Optional game updates.** Click **Check for updates** and the app asks Sony's PS3 update server for the game's official patches. Tick **Update to vX.XX before converting** and the updates are downloaded, SHA-1 checked and merged into the package, so you install the latest version in one go.
 - **Fits on a FAT32 USB drive.** Packages over 4 GB are split into parts under 4 GB (`Game.pkg.66600`, `Game.pkg.66601`, …), the naming multiMAN uses. A step-by-step `HOW TO INSTALL.txt` and a `join parts.bat` (to rebuild the single `.pkg` on your PC) are written next to them.
 - **Automatic cover art.** The game's box art is downloaded from GameTDB, shown in the app, and saved next to the PKG as a `.jpg`. Only the title ID is sent, and downloaded art is cached.
 - **Game preview.** Shows the game's icon (`ICON0.PNG`), background art (`PIC1.PNG`), title, title ID, region, version, size and file count.
@@ -52,16 +53,17 @@ These are real screenshots of the app. It was running the bundled sample test di
 | **1. Start-up**: no disc inserted yet<br/>![start](docs/images/01-start.png) | **2. Game loaded**: icon, art and details read from `PARAM.SFO`<br/>![loaded](docs/images/02-game-loaded.png) |
 | **3. Advanced options**: content ID, category patch, EBOOT hook<br/>![advanced](docs/images/03-advanced-options.png) | **4. Converting**: live speed, time remaining and log<br/>![converting](docs/images/04-converting.png) |
 | **5. Done**: this 4.5 GB game was split into two FAT32-sized parts, with cover art and install notes; click **Show PKG** to open the folder<br/>![done](docs/images/05-done.png) | **6. Encrypted disc**: the app asks for the disc key once<br/>![key](docs/images/06-encrypted-disc-needs-key.png) |
-| **7. Decrypting**: with the key loaded, the disc is decrypted while converting<br/>![decrypted](docs/images/07-decrypted-with-key.png) | |
+| **7. Decrypting**: with the key loaded, the disc is decrypted while converting<br/>![decrypted](docs/images/07-decrypted-with-key.png) | **8. Updates**: **Check for updates** found v01.02, and it will be merged in before converting<br/>![updates](docs/images/08-update-available.png) |
 
 ## Download and quick start
 
 1. Download **`PS3DiscToPkg.exe`** from the [Releases page](https://github.com/johndavey5/ps3-disc-to-pkg/releases/latest).
 2. Run it. You don't need to install anything. Windows SmartScreen may warn you because the exe is not code-signed. Click *More info → Run anyway*.
 3. Insert your PS3 disc, or click **Folder** or **ISO** to choose a dump.
-4. If the app says the disc is encrypted, click **Load key file** and pick the game's `.ird` or `.dkey` file. This is only needed once per game (see [Reading discs](#reading-discs-from-a-blu-ray-drive)).
-5. Click **⚡ Convert to PKG**.
-6. Copy the `.pkg` file to your PS3 and install it (see [Installing the PKG on your PS3](#installing-the-pkg-on-your-ps3)).
+4. *(Optional)* Click **Check for updates**. If a newer version exists, leave **Update to vX.XX before converting** ticked.
+5. If the app says the disc is encrypted, click **Load key file** and pick the game's `.ird` or `.dkey` file. This is only needed once per game (see [Reading discs](#reading-discs-from-a-blu-ray-drive)).
+6. Click **⚡ Convert to PKG**.
+7. Copy the `.pkg` file to your PS3 and install it (see [Installing the PKG on your PS3](#installing-the-pkg-on-your-ps3)).
 
 By default, packages are saved to `Documents\PS3 PKG\<Game Title> [<TITLE ID>].pkg`.
 
@@ -167,6 +169,28 @@ A disc `EBOOT.BIN` is signed for disc boot. Many CFW/HEN setups run it from the 
 
 When a game loads, `CoverArt` requests `https://art.gametdb.com/ps3/<coverHQ|coverM|cover>/<region>/<TITLE ID>.jpg`. It tries the region folders that match the title ID first (for example `EN`, `FR`, `DE`… for `BLES`, or `US` for `BLUS`). The image is cached in `%LOCALAPPDATA%\PS3DiscToPkg\covers`, shown next to the game details, and saved as `<package name>.jpg` after conversion. If the site can't be reached or has no art, the app logs it and carries on; cover art never blocks a conversion. Both options can be turned off under *Advanced options*.
 
+### 5c. Updating the game (optional)
+
+**Check for updates** downloads the same update list the PS3 uses:
+
+```
+https://a0.ww.np.dl.playstation.net/tpl/np/<TITLE ID>/<TITLE ID>-ver.xml
+<titlepatch titleid="BLUS30443">
+  <tag ...>
+    <package version="01.01" size="…" sha1sum="…" url="http://b0.ww.np.dl.playstation.net/…-A0101-V0100-PE.pkg" ps3_system_ver="03.5500"/>
+    <package version="01.02" … />
+```
+
+If you leave **Update to vX.XX before converting** ticked, the conversion first downloads every update package in order. Each one is checked against the size and SHA-1 in that list, and verified downloads are cached in `%LOCALAPPDATA%\PS3DiscToPkg\updates` for next time. Then:
+
+1. Each official update is a **retail PKG**. `RetailPkg` reads it in place, decrypting its AES-128-CTR data area (public PS3 package key, counter = the package's IV + block number). Nothing is unpacked to disk.
+2. The updates' files are laid over the disc's files, oldest first. Changed files are replaced, new files and folders are added, and a patched `EBOOT.BIN` is flagged as an NPDRM SELF if it is one.
+3. The update's own `PARAM.SFO` (category GD) is **not** copied. Instead, the disc's `PARAM.SFO` gets the update's `APP_VER`, and `PS3_SYSTEM_VER` is raised if the update needs newer firmware. It keeps `CATEGORY = HG`, so the game still boots from the XMB.
+
+The finished package installs the game already updated to the latest version. If an update needs newer firmware (for example 4.81), the log says so.
+
+> Sony's update host uses a certificate from Sony's own root, which Windows doesn't trust. For that one host the app accepts an untrusted certificate chain, but still rejects a wrong host name. Every package is then checked against its SHA-1. Only the title ID is sent.
+
 ### 6. Writing the PKG
 
 `PkgBuilder` writes a PS3 **debug (fake-signed) package**. This is the format CFW and PS3HEN install through *Install Package Files*. The layout follows the open-source PSL1GHT `pkg.py` reference. All values are big-endian:
@@ -198,7 +222,7 @@ When the PS3 installs the package, it decrypts the data area with the same formu
 
 ### Verified output
 
-- Unit tests (`tests/`) cover region maps, sector decryption against real AES, IRD parsing (versions 6–9) and key derivation, cover-art URL order, PARAM.SFO round-trips, encrypted-data detection, NPDRM detection, content IDs, a check of the key stream against the reference SHA-1, and a full convert → decrypt → compare of every file. An encrypted test ISO (made with `tools/make_encrypted_test_iso.py`) converts to a package that is byte-for-byte identical to the one made from the unencrypted image, whether the key comes from an `.ird`, a `.dkey` or the keys folder.
+- Unit tests (`tests/`) cover region maps, sector decryption against real AES, IRD parsing (versions 6–9) and key derivation, cover-art URL order, update lists, retail PKG decryption and merging updates over disc files, PARAM.SFO round-trips, encrypted-data detection, NPDRM detection, content IDs, a check of the key stream against the reference SHA-1, and a full convert → decrypt → compare of every file. An encrypted test ISO (made with `tools/make_encrypted_test_iso.py`) converts to a package that is byte-for-byte identical to the one made from the unencrypted image, whether the key comes from an `.ird`, a `.dkey` or the keys folder.
 - `tools/verify_pkg.py` is a **separate pure-Python checker**. It checks every digest, the K-licensee and the item table, and can compare each file in the package with the original folder:
 
 ```bash
@@ -243,6 +267,7 @@ The package is written through `SplitFileStream`, which starts a new part file w
 |---|---|---|
 | Content ID | auto | 36-character ID. Characters 8–16 (the title ID) set the install folder. |
 | Make bootable from XMB | on | Patches `CATEGORY` from `DG` to `HG` in the packaged `PARAM.SFO`. |
+| Update to vX.XX before converting | off (on after an update is found) | Shown after **Check for updates**. Merges the official updates into the package. |
 | Split packages over 4 GB for FAT32 USB | on | Writes `.pkg.66600`, `.66601`, … parts under 4 GB, plus install notes and a join script. Smaller packages stay one file. |
 | Download cover art automatically | on | Fetches box art from GameTDB (only the title ID is sent). |
 | Save cover art next to the PKG | on | Writes `<package name>.jpg` beside the `.pkg`. |
@@ -277,6 +302,10 @@ ps3disc2pkg-cli.exe "D:\Dumps\BLUS12345" --content-id UP0001-BLUS12345_00-MYGAME
 ps3disc2pkg-cli.exe E:\ "D:\PKG\Big Game.pkg" --no-split
 ```
 
+```bash
+ps3disc2pkg-cli.exe E:\ --update
+```
+
 Large packages are split for FAT32 by default. Use `--no-split` for one file, or `--part-size <MiB>` for a different part size.
 
 ```bash
@@ -295,6 +324,9 @@ The GUI also accepts a path as its first argument: `PS3DiscToPkg.exe "D:\GAMES\M
 | *"Windows refused raw access to E:"* | Close other programs that use the drive (players, burning tools), then try again. Running as administrator can help. |
 | *"Could not read sector … after 5 attempts"* | The disc is dirty or scratched, or the drive can't read PS3 discs. Clean the disc, or try another BD drive. |
 | *"Encrypted data can only be decrypted from a Blu-ray drive or an .iso image"* | A copied folder of an encrypted disc can't be decrypted (the sector layout is lost). Convert from the disc or an ISO instead. |
+| *"Could not reach the PlayStation update server"* | Check your internet connection and firewall, then try again. The conversion still works without the update; just untick the update box. |
+| *"Update … failed its SHA-1 check"* | The download was damaged. Convert again and it will be downloaded again. |
+| Updated game asks for a newer firmware | The update needs the firmware shown in the log (`PS3_SYSTEM_VER`). Update your CFW/HEN, or untick the update box to convert the disc version. |
 | No cover art | The game isn't on GameTDB yet, or the PC is offline. The conversion still works. |
 | *"This is not a PS3 game disc: PS3_GAME/PARAM.SFO was not found"* | Choose the folder that **contains** `PS3_GAME` (or the `PS3_GAME` folder itself). |
 | *"Not enough free space"* | The output drive needs about the size of the game. Choose another output folder. |
@@ -335,6 +367,8 @@ src/PS3DiscToPkg.Core/     conversion engine (no UI)
   DiscOpener.cs            plain-or-encrypted detection, automatic key lookup
   DiscKeys.cs              .ird / .dkey / hex key loading
   CoverArt.cs              GameTDB cover art download + cache
+  GameUpdates.cs           update list (-ver.xml), downloads, SHA-1 checks
+  RetailPkg.cs             reads official (retail) PKGs such as game updates
   SfoFile.cs               PARAM.SFO reader/writer
   PkgBuilder.cs            debug PKG writer (streaming, multi-threaded)
   SplitFileStream.cs       FAT32 part splitting (.pkg.66600, .66601, ...) + join script
@@ -347,6 +381,7 @@ tests/                     xUnit tests
 tools/make_sample_disc.py  creates a fake test disc (used for the screenshots)
 tools/verify_pkg.py        independent PKG checker
 tools/make_encrypted_test_iso.py  turns a test ISO into an encrypted PS3-style ISO + .dkey/.ird
+tools/make_test_updates.py        fake update server (retail update PKGs + -ver.xml) for testing
 ```
 
 ## Credits

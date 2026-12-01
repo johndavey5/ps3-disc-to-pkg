@@ -27,6 +27,10 @@ internal static class ScreenshotMode
             await Task.Delay(500);
             Shot(window, outDir, "02-game-loaded.png");
 
+            await vm.CheckUpdatesCommand.ExecuteAsync(null);
+            await Task.Delay(500);
+            Shot(window, outDir, "08-update-available.png");
+
             vm.ShowAdvanced = true;
             await Task.Delay(500);
             Shot(window, outDir, "03-advanced-options.png");

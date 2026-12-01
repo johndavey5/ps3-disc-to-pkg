@@ -43,6 +43,19 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _downloadCover = true;
     [ObservableProperty] private bool _saveCoverWithPkg = true;
     [ObservableProperty] private bool _splitForFat32 = true;
+
+    // ---- game updates ----
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate))]
+    [NotifyPropertyChangedFor(nameof(UpdateCheckboxText))]
+    private UpdateInfo? _updates;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckUpdatesCommand))]
+    private bool _checkingUpdates;
+    [ObservableProperty] private string? _updateStatus;
+    [ObservableProperty] private bool _includeUpdate;
+    public bool HasUpdate => Updates?.Latest != null;
+    public string UpdateCheckboxText => Updates?.Latest is { } l ? $"Update to v{l.Version} before converting" : "";
     [ObservableProperty] private Bitmap? _cover;
     [ObservableProperty] private bool _needsKey;
     [ObservableProperty] private string _keyHex = "";
@@ -145,6 +158,7 @@ public partial class MainViewModel : ObservableObject
         _source = null;
         Game = null; Icon = null; Background = null; LastPackage = null; Cover = null; _coverBytes = null;
         NeedsKey = false; KeyInfo = null;
+        Updates = null; UpdateStatus = null; IncludeUpdate = false;
         Progress = 0; ProgressText = ""; SpeedText = ""; CurrentFile = "";
         int generation = ++_loadGeneration;
         if (addToList) AddToSourceList(path);
@@ -251,6 +265,43 @@ public partial class MainViewModel : ObservableObject
         catch { /* not important */ }
     }
 
+    private bool CanCheckUpdates() => Game != null && !CheckingUpdates && !IsBusy;
+
+    /// <summary>Ask Sony's update server for the game's official updates.</summary>
+    [RelayCommand(CanExecute = nameof(CanCheckUpdates))]
+    private async Task CheckUpdates()
+    {
+        if (Game == null) return;
+        var titleId = Game.TitleId;
+        int generation = _loadGeneration;
+        CheckingUpdates = true;
+        UpdateStatus = "Checking for updates…";
+        try
+        {
+            var info = await GameUpdates.CheckAsync(titleId);
+            if (generation != _loadGeneration) return;
+            Updates = info;
+            if (info.Latest == null)
+            {
+                UpdateStatus = $"Up to date (v{Game.AppVersion})";
+                AddLog($"No updates for {titleId}: the disc is the latest version.");
+            }
+            else
+            {
+                IncludeUpdate = true;
+                UpdateStatus = $"v{info.Latest.Version} available · {info.Packages.Count} update(s) · {Format.Bytes(info.TotalSize)}";
+                AddLog($"Update available for {titleId}: v{info.Latest.Version} ({info.Packages.Count} package(s), {Format.Bytes(info.TotalSize)})" +
+                       (info.RequiredFirmware != null ? $", needs firmware {Firmware.Pretty(info.RequiredFirmware)} or newer." : "."));
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus = "Update check failed";
+            AddLog("Update check failed: " + ex.Message);
+        }
+        finally { CheckingUpdates = false; }
+    }
+
     private bool CanConvert() => Game != null && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanConvert))]
@@ -292,6 +343,19 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
+            if (IncludeUpdate && Updates?.Latest != null)
+            {
+                StatusText = $"Downloading update v{Updates.Latest.Version}…";
+                var dl = new Progress<DownloadProgress>(d =>
+                {
+                    Progress = d.BytesTotal > 0 ? d.BytesDone * 100.0 / d.BytesTotal : 0;
+                    ProgressText = $"Update {d.Index + 1} of {d.Count}: {Format.Bytes(d.BytesDone)} of {Format.Bytes(d.BytesTotal)}";
+                    CurrentFile = d.FileName;
+                });
+                options.UpdatePackages = await GameUpdates.DownloadAsync(Updates, dl, LogLine, _cts.Token);
+                StatusText = "Converting…";
+                sw.Restart();
+            }
             var src = _source;
             var result = await Task.Run(() => DiscConverter.Convert(src, output, options, progress, LogLine, _cts.Token));
             Progress = 100;
@@ -303,9 +367,10 @@ public partial class MainViewModel : ObservableObject
                 catch (Exception ex) { AddLog("Could not save cover art: " + ex.Message); }
             }
             StatusKind = "done";
+            var updated = options.UpdatePackages is { Count: > 0 } ? $" (updated to v{Updates!.Latest!.Version})" : "";
             StatusText = result.IsSplit
-                ? $"Done! Saved {result.PackageFiles.Count} FAT32 parts ({Path.GetFileName(output)}.66600 …)"
-                : $"Done! Saved {Path.GetFileName(output)}";
+                ? $"Done{updated}! Saved {result.PackageFiles.Count} FAT32 parts"
+                : $"Done{updated}! Saved {Path.GetFileName(output)}";
             SpeedText = $"Completed in {sw.Elapsed:hh\\:mm\\:ss}";
             CurrentFile = "";
         }
