@@ -138,7 +138,7 @@
                   <CheckBox IsChecked="{Binding IncludeUpdate}" IsVisible="{Binding HasUpdate}" IsEnabled="{Binding IsIdle}">
                     <TextBlock Text="{Binding UpdateCheckboxText}" FontSize="12" />
                   </CheckBox>
-                  <Button Classes="ghost" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !HasUpdate}"
+                  <Button x:Name="CheckUpdatesButton" Classes="ghost" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !HasUpdate}"
                           ToolTip.Tip="Look for official updates on the PlayStation update server (optional)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource DownloadIcon}" Width="14" Height="14" />

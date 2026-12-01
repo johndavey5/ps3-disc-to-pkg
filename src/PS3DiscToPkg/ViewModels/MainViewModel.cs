@@ -73,6 +73,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConvertCommand))]
     [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CheckUpdatesCommand))]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
     private bool _isBusy;
 
@@ -103,6 +104,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(GameFiles));
         OnPropertyChanged(nameof(InstallPath));
         ConvertCommand.NotifyCanExecuteChanged();
+        CheckUpdatesCommand.NotifyCanExecuteChanged(); // enable "Check for updates" once a game is loaded
     }
 
     partial void OnContentIdChanged(string value) => OnPropertyChanged(nameof(InstallPath));

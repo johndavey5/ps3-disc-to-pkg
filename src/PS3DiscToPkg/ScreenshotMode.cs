@@ -27,7 +27,12 @@ internal static class ScreenshotMode
             await Task.Delay(500);
             Shot(window, outDir, "02-game-loaded.png");
 
-            await vm.CheckUpdatesCommand.ExecuteAsync(null);
+            // Use the real button, like a user would: it must be enabled once a game is loaded.
+            var button = window.FindControl<Button>("CheckUpdatesButton")!;
+            Console.WriteLine($"Check for updates button enabled: {button.IsEffectivelyEnabled}");
+            if (!button.IsEffectivelyEnabled) throw new InvalidOperationException("'Check for updates' is disabled after loading a game");
+            button.Command!.Execute(button.CommandParameter);
+            for (int i = 0; i < 100 && vm.CheckingUpdates; i++) await Task.Delay(50);
             await Task.Delay(500);
             Shot(window, outDir, "08-update-available.png");
 
