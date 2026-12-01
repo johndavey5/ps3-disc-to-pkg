@@ -189,7 +189,7 @@ If you leave **Update to vX.XX before converting** ticked, the conversion first 
 
 The finished package installs the game already updated to the latest version. If an update needs newer firmware (for example 4.81), the log says so.
 
-> Sony's update host uses a certificate from Sony's own root, which Windows doesn't trust. For that one host the app accepts an untrusted certificate chain, but still rejects a wrong host name. Every package is then checked against its SHA-1. Only the title ID is sent.
+> **About Sony's certificates.** Sony's PS3 servers use certificates issued by Sony's private *SCEI DNAS Root* CA, which Windows doesn't trust, and whose names don't always match the server (for example `*.np.dl.playstation.net` for `a0.ww.np.dl.playstation.net`). Like the RPCS3 tools, the app accepts a certificate **only if it was issued by "SCEI DNAS Root" and the server is a `playstation.net` host**. Every other certificate is checked normally. Older TLS versions are allowed where Windows permits them, and if HTTPS still fails the list is requested over plain HTTP. Update packages are only downloaded from `playstation.net` hosts and must match the SHA-1 in the list. Only the title ID is sent.
 
 ### 6. Writing the PKG
 
@@ -324,7 +324,7 @@ The GUI also accepts a path as its first argument: `PS3DiscToPkg.exe "D:\GAMES\M
 | *"Windows refused raw access to E:"* | Close other programs that use the drive (players, burning tools), then try again. Running as administrator can help. |
 | *"Could not read sector … after 5 attempts"* | The disc is dirty or scratched, or the drive can't read PS3 discs. Clean the disc, or try another BD drive. |
 | *"Encrypted data can only be decrypted from a Blu-ray drive or an .iso image"* | A copied folder of an encrypted disc can't be decrypted (the sector layout is lost). Convert from the disc or an ISO instead. |
-| *"Could not reach the PlayStation update server"* | Check your internet connection and firewall, then try again. The conversion still works without the update; just untick the update box. |
+| *"Update check failed – see Activity"* | The Activity log shows the exact reason after *"Could not connect to the PlayStation update server:"*. Check your internet connection, firewall and antivirus (some HTTPS-scanning antivirus tools block Sony's servers), then click **Check for updates** again. The conversion still works without the update. |
 | *"Update … failed its SHA-1 check"* | The download was damaged. Convert again and it will be downloaded again. |
 | Updated game asks for a newer firmware | The update needs the firmware shown in the log (`PS3_SYSTEM_VER`). Update your CFW/HEN, or untick the update box to convert the disc version. |
 | No cover art | The game isn't on GameTDB yet, or the PC is offline. The conversion still works. |

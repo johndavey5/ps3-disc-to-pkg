@@ -296,7 +296,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            UpdateStatus = "Update check failed";
+            UpdateStatus = "Update check failed – see Activity";
             AddLog("Update check failed: " + ex.Message);
         }
         finally { CheckingUpdates = false; }

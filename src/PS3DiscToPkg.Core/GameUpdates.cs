@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Security;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -47,7 +49,6 @@ public static class GameUpdates
     public static string BaseUrl { get; set; } =
         Environment.GetEnvironmentVariable("PS3D2P_UPDATE_BASE") ?? "https://a0.ww.np.dl.playstation.net/tpl/np";
 
-    private const string SonyUpdateHost = "a0.ww.np.dl.playstation.net";
 
     public static string CacheFolder { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is { Length: > 0 } d ? d : Path.GetTempPath(),
@@ -55,30 +56,64 @@ public static class GameUpdates
 
     private static readonly Lazy<HttpClient> Http = new(() =>
     {
-        var handler = new SocketsHttpHandler
+        var handler = new HttpClientHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
-            SslOptions = new SslClientAuthenticationOptions
-            {
-                // Sony's PS3 update host uses a certificate from Sony's own root CA, which
-                // Windows doesn't trust. Accept an untrusted *chain* for that one host only
-                // (name mismatches are still rejected); every package is SHA-1 checked anyway.
-                RemoteCertificateValidationCallback = (sender, cert, chain, errors) =>
-                    errors == SslPolicyErrors.None ||
-                    (errors == SslPolicyErrors.RemoteCertificateChainErrors && sender is SslStream s &&
-                     string.Equals(s.TargetHostName, SonyUpdateHost, StringComparison.OrdinalIgnoreCase)),
-            },
+            ServerCertificateCustomValidationCallback = ValidateCertificate,
+#pragma warning disable SYSLIB0039 // Sony's PS3 servers are old; allow TLS 1.0/1.1 if the OS still permits them.
+            SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 | SslProtocols.Tls11 | SslProtocols.Tls,
+#pragma warning restore SYSLIB0039
         };
         var c = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         c.DefaultRequestHeaders.UserAgent.ParseAdd("PS3DiscToPkg/1.3 (+https://github.com/johndavey5/ps3-disc-to-pkg)");
         return c;
     });
 
+    /// <summary>
+    /// Sony's PS3 servers (a0.ww.np.dl.playstation.net) use certificates issued by Sony's private
+    /// "SCEI DNAS Root" CA, which Windows doesn't trust, and whose names don't always match the host.
+    /// Like the RPCS3 tools, accept a Sony-issued certificate for *.playstation.net hosts; everything
+    /// else gets normal validation. Update packages are additionally checked by SHA-1.
+    /// </summary>
+    public static bool ValidateCertificate(HttpRequestMessage request, X509Certificate2? cert, X509Chain? chain, SslPolicyErrors errors)
+    {
+        if (errors == SslPolicyErrors.None) return true;
+        if (cert == null || errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)) return false;
+        var host = request.RequestUri?.Host ?? "";
+        bool sonyHost = host.Equals("playstation.net", StringComparison.OrdinalIgnoreCase)
+                        || host.EndsWith(".playstation.net", StringComparison.OrdinalIgnoreCase);
+        var issuer = cert.GetNameInfo(X509NameType.SimpleName, forIssuer: true) ?? "";
+        return sonyHost && issuer.StartsWith("SCEI DNAS Root", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The innermost, most useful message of an exception chain.</summary>
+    public static string Describe(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var e = ex; e != null; e = e.InnerException)
+            if (!parts.Contains(e.Message)) parts.Add(e.Message.TrimEnd('.'));
+        return string.Join(" → ", parts);
+    }
+
     /// <summary>Ask Sony's server which updates exist. Returns an empty list when the game has none.</summary>
     public static async Task<UpdateInfo> CheckAsync(string titleId, CancellationToken ct = default)
     {
         if (!Regex.IsMatch(titleId, "^[A-Z]{4}[0-9]{5}$")) throw new ArgumentException("Invalid title ID.", nameof(titleId));
         var url = $"{BaseUrl.TrimEnd('/')}/{titleId}/{titleId}-ver.xml";
+        try
+        {
+            return new UpdateInfo(titleId, await GetListAsync(url, ct));
+        }
+        catch (IOException first) when (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !ct.IsCancellationRequested)
+        {
+            // Some networks / Windows setups can't complete TLS with Sony's old servers: try plain HTTP.
+            try { return new UpdateInfo(titleId, await GetListAsync("http://" + url["https://".Length..], ct)); }
+            catch (IOException) { throw first; }
+        }
+    }
+
+    private static async Task<IReadOnlyList<UpdatePackage>> GetListAsync(string url, CancellationToken ct)
+    {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
         HttpResponseMessage resp;
@@ -89,14 +124,20 @@ public static class GameUpdates
         }
         catch (HttpRequestException ex)
         {
-            throw new IOException($"Could not reach the PlayStation update server ({ex.Message}).", ex);
+            throw new IOException($"Could not connect to the PlayStation update server: {Describe(ex)}", ex);
         }
         using (resp)
         {
-            if (resp.StatusCode == HttpStatusCode.NotFound) return new UpdateInfo(titleId, Array.Empty<UpdatePackage>());
-            resp.EnsureSuccessStatusCode();
+            if (resp.StatusCode == HttpStatusCode.NotFound) return Array.Empty<UpdatePackage>();
+            if (!resp.IsSuccessStatusCode)
+                throw new IOException($"The PlayStation update server answered {(int)resp.StatusCode} {resp.ReasonPhrase}.");
             var xml = await resp.Content.ReadAsStringAsync(cts.Token);
-            return new UpdateInfo(titleId, ParseVersionXml(xml));
+            try { return ParseVersionXml(xml); }
+            catch (System.Xml.XmlException)
+            {
+                // Sony answers some titles with a non-XML body meaning "no updates".
+                return Array.Empty<UpdatePackage>();
+            }
         }
     }
 
@@ -112,11 +153,17 @@ public static class GameUpdates
                 (string?)p.Attribute("sha1sum"),
                 (string?)p.Attribute("url") ?? "",
                 (string?)p.Attribute("ps3_system_ver")))
-            .Where(p => Uri.TryCreate(p.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https"))
+            .Where(p => Uri.TryCreate(p.Url, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https") && IsAllowedPackageHost(u.Host))
             .GroupBy(p => p.Version).Select(g => g.Last())
             .OrderBy(p => p.Version, StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>Update packages may only come from Sony's servers (or the test server set via PS3D2P_UPDATE_BASE).</summary>
+    public static bool IsAllowedPackageHost(string host) =>
+        host.Equals("playstation.net", StringComparison.OrdinalIgnoreCase)
+        || host.EndsWith(".playstation.net", StringComparison.OrdinalIgnoreCase)
+        || (Uri.TryCreate(BaseUrl, UriKind.Absolute, out var b) && host.Equals(b.Host, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Download every package (or reuse the cache), verifying sizes and SHA-1. Returns local paths in install order.</summary>
     public static async Task<IReadOnlyList<string>> DownloadAsync(UpdateInfo info, IProgress<DownloadProgress>? progress = null,
@@ -140,9 +187,13 @@ public static class GameUpdates
             var tmp = dest + ".download";
             try
             {
-                using (var resp = await Http.Value.GetAsync(pkg.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+                HttpResponseMessage r;
+                try { r = await Http.Value.GetAsync(pkg.Url, HttpCompletionOption.ResponseHeadersRead, ct); }
+                catch (HttpRequestException ex) { throw new IOException($"Could not download update {pkg.Version}: {Describe(ex)}", ex); }
+                using (var resp = r)
                 {
-                    resp.EnsureSuccessStatusCode();
+                    if (!resp.IsSuccessStatusCode)
+                        throw new IOException($"Could not download update {pkg.Version}: the server answered {(int)resp.StatusCode} {resp.ReasonPhrase}.");
                     long total = resp.Content.Headers.ContentLength ?? pkg.Size;
                     await using var src = await resp.Content.ReadAsStreamAsync(ct);
                     await using var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
