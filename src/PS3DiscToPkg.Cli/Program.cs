@@ -13,6 +13,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
                                 Without it, keys are looked up in .\keys and Documents\PS3 PKG\keys
           --content-id <id>     custom content ID (XX0000-ABCD12345_00-XXXXXXXXXXXXXXXX)
           --keep-category       don't change CATEGORY DG -> HG
+          --same-folder         install into the disc's title ID folder instead of HDxxxxxxx (not recommended)
           --resign "<cmd>"      external EBOOT re-sign command ({in} {out} {contentid})
           --cover               also download cover art and save it next to the PKG
           --update              download the latest official game update and merge it into the PKG
@@ -56,6 +57,7 @@ try
         {
             case "--content-id": opts.ContentId = args[++i]; break;
             case "--keep-category": opts.ConvertToHddGame = false; break;
+            case "--same-folder": opts.UseOwnInstallFolder = false; break;
             case "--resign": opts.EbootResignCommand = args[++i]; break;
             case "--cover": cover = true; break;
             case "--update": update = true; break;

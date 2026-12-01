@@ -87,7 +87,7 @@ public class CoreTests : IDisposable
         Assert.Equal(0x7F504B47u, BinaryPrimitives.ReadUInt32BigEndian(pkg));
         Assert.Equal((ulong)pkg.Length, BinaryPrimitives.ReadUInt64BigEndian(pkg.AsSpan(0x18)));
         string cid = Encoding.ASCII.GetString(pkg, 0x30, 36);
-        Assert.Equal("UP0001-BLUS12345_00-TESTGAME00000000", cid);
+        Assert.Equal("UP0001-HDUS12345_00-TESTGAME00000000", cid); // own install folder, not the disc's game-data folder
 
         uint count = BinaryPrimitives.ReadUInt32BigEndian(pkg.AsSpan(0x14));
         ulong dataOff = BinaryPrimitives.ReadUInt64BigEndian(pkg.AsSpan(0x20));
@@ -105,7 +105,9 @@ public class CoreTests : IDisposable
             var name = Encoding.UTF8.GetString(plain, nOff, nLen);
             if ((flags & 0xFF) != 4) files[name] = plain.AsSpan(fOff, fLen).ToArray();
         }
-        Assert.Equal("HG", SfoFile.Parse(files["PARAM.SFO"]).GetString("CATEGORY"));
+        var sfo = SfoFile.Parse(files["PARAM.SFO"]);
+        Assert.Equal("HG", sfo.GetString("CATEGORY"));
+        Assert.Equal("HDUS12345", sfo.GetString("TITLE_ID"));   // must match the install folder
         foreach (var f in Directory.GetFiles(Path.Combine(root, "PS3_GAME", "USRDIR"), "*", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(Path.Combine(root, "PS3_GAME"), f).Replace('\\', '/');
@@ -138,4 +140,26 @@ public class CoreTests : IDisposable
     [InlineData("UP0001-BLUS1234_00-ABCDEFGHIJKLMNOP", false)]
     [InlineData("up0001-BLUS12345_00-ABCDEFGHIJKLMNOP", false)]
     public void ContentIdValidation(string id, bool ok) => Assert.Equal(ok, DiscConverter.IsValidContentId(id));
+
+    [Theory]
+    [InlineData("BLUS31156", "HDUS31156")]
+    [InlineData("BLES01807", "HDES01807")]
+    [InlineData("BLJM61019", "HDJM61019")]
+    [InlineData("BCUS98174", "HDUS98174")]
+    public void HddTitleId_NeverReusesTheDiscFolder(string disc, string hdd)
+    {
+        Assert.Equal(hdd, DiscConverter.HddTitleId(disc));
+        Assert.NotEqual(disc, DiscConverter.HddTitleId(disc));
+    }
+
+    [Fact]
+    public void SameFolderOption_KeepsDiscTitleId()
+    {
+        var root = MakeDisc();
+        var pkgPath = Path.Combine(_dir, "same.pkg");
+        using (var src = GameSource.Open(root))
+            DiscConverter.Convert(src, pkgPath, new ConvertOptions { UseOwnInstallFolder = false });
+        var pkg = File.ReadAllBytes(pkgPath);
+        Assert.Equal("UP0001-BLUS12345_00-TESTGAME00000000", Encoding.ASCII.GetString(pkg, 0x30, 36));
+    }
 }

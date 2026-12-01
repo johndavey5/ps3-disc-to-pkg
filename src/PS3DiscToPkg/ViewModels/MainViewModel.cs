@@ -43,6 +43,18 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _downloadCover = true;
     [ObservableProperty] private bool _saveCoverWithPkg = true;
     [ObservableProperty] private bool _splitForFat32 = true;
+    /// <summary>Install into HDxxxxxxx instead of the disc's title ID (avoids "game data is corrupted").</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OwnFolderText))]
+    private bool _useOwnInstallFolder = true;
+    public string OwnFolderText => Game == null
+        ? "Install to its own folder (recommended)"
+        : $"Install to its own folder {DiscConverter.HddTitleId(Game.TitleId)} (recommended)";
+
+    partial void OnUseOwnInstallFolderChanged(bool value)
+    {
+        if (Game != null) ContentId = DiscConverter.MakeContentId(Game, value);
+    }
 
     // ---- game updates ----
     [ObservableProperty]
@@ -103,6 +115,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(GameSize));
         OnPropertyChanged(nameof(GameFiles));
         OnPropertyChanged(nameof(InstallPath));
+        OnPropertyChanged(nameof(OwnFolderText));
         ConvertCommand.NotifyCanExecuteChanged();
         CheckUpdatesCommand.NotifyCanExecuteChanged(); // enable "Check for updates" once a game is loaded
     }
@@ -172,7 +185,7 @@ public partial class MainViewModel : ObservableObject
             Game = info;
             Icon = info.Icon != null ? new Bitmap(new MemoryStream(info.Icon)) : null;
             Background = info.Background != null ? new Bitmap(new MemoryStream(info.Background)) : null;
-            ContentId = DiscConverter.MakeContentId(info);
+            ContentId = DiscConverter.MakeContentId(info, UseOwnInstallFolder);
             KeyInfo = opened.Key != null ? $"Decrypting with {opened.Key.Source}" : null;
             StatusKind = "ready";
             StatusText = "Ready to convert";
@@ -315,6 +328,7 @@ public partial class MainViewModel : ObservableObject
         {
             ContentId = ContentId,
             ConvertToHddGame = ConvertToHddGame,
+            UseOwnInstallFolder = UseOwnInstallFolder,
             EbootResignCommand = string.IsNullOrWhiteSpace(ResignCommand) ? null : ResignCommand,
             SplitForFat32 = SplitForFat32,
         };

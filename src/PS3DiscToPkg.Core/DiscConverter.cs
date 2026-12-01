@@ -31,6 +31,11 @@ public sealed class ConvertOptions
     /// <summary>Change PARAM.SFO CATEGORY from DG (disc game) to HG (HDD game) so it boots from the XMB.</summary>
     public bool ConvertToHddGame { get; set; } = true;
     /// <summary>
+    /// Install into a separate folder (BLUS31156 -> HDUS31156) instead of the disc's title ID,
+    /// so the game's own game data / update folder is left alone. Used when <see cref="ContentId"/> is empty.
+    /// </summary>
+    public bool UseOwnInstallFolder { get; set; } = true;
+    /// <summary>
     /// Optional external EBOOT re-signing command, run before packaging.
     /// Placeholders: {in} = original EBOOT.BIN, {out} = file to write, {contentid}.
     /// Example (scetool): "C:\tools\scetool.exe" --np-content-id={contentid} ... --encrypt {in} {out}
@@ -109,8 +114,18 @@ public static class DiscConverter
         try { return src.Exists(path) ? src.ReadAll(path) : null; } catch { return null; }
     }
 
-    /// <summary>Builds a 36 character content ID, e.g. UP0001-BLUS12345_00-PS3DISCTOPKG0000.</summary>
-    public static string MakeContentId(GameInfo info)
+    /// <summary>
+    /// Title ID used for the installed HDD game: the disc ID with "HD" as its first two letters
+    /// (BLUS31156 -> HDUS31156). Disc games keep their game data and updates in
+    /// /dev_hdd0/game/&lt;disc ID&gt; (category GD). Installing the converted game (category HG) into that
+    /// same folder makes the game's data check fail with "The game data is corrupted", so the HDD
+    /// game gets its own folder. No official PS3 title ID starts with "HD".
+    /// </summary>
+    public static string HddTitleId(string discTitleId) =>
+        discTitleId.Length == 9 ? "HD" + discTitleId[2..] : discTitleId;
+
+    /// <summary>Builds a 36 character content ID, e.g. UP0001-HDUS31156_00-GRANDTHEFTAUTOV0.</summary>
+    public static string MakeContentId(GameInfo info, bool ownInstallFolder = true)
     {
         string prefix = info.TitleId.Length >= 3 ? info.TitleId[2] switch
         {
@@ -118,7 +133,8 @@ public static class DiscConverter
         } : "UP0001";
         var label = new string(info.Title.ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).Take(16).ToArray());
         label = label.PadRight(16, '0');
-        return $"{prefix}-{info.TitleId}_00-{label}";
+        var titleId = ownInstallFolder ? HddTitleId(info.TitleId) : info.TitleId;
+        return $"{prefix}-{titleId}_00-{label}";
     }
 
     public static bool IsValidContentId(string id) =>
@@ -138,7 +154,9 @@ public static class DiscConverter
     {
         log ??= _ => { };
         var info = Inspect(src);
-        string contentId = string.IsNullOrWhiteSpace(options.ContentId) ? MakeContentId(info) : options.ContentId.Trim().ToUpperInvariant();
+        string contentId = string.IsNullOrWhiteSpace(options.ContentId)
+            ? MakeContentId(info, options.UseOwnInstallFolder)
+            : options.ContentId.Trim().ToUpperInvariant();
         if (!IsValidContentId(contentId))
             throw new ArgumentException($"Invalid content ID '{contentId}'. Expected format XX0000-ABCD12345_00-XXXXXXXXXXXXXXXX.");
         string titleId = contentId.Substring(7, 9);
@@ -147,6 +165,9 @@ public static class DiscConverter
         log($"Game: {info.Title} ({info.TitleId}), {info.FileCount} files, {Format.Bytes(info.TotalSize)}");
         log($"Content ID: {contentId}");
         log($"Install folder on PS3: /dev_hdd0/game/{titleId}/");
+        if (options.ConvertToHddGame && titleId == info.TitleId)
+            log($"Warning: installing into the disc's own folder ({titleId}) is where the game keeps its game data and updates. " +
+                "Many games then report \"The game data is corrupted\". Use the separate install folder unless you know this game needs it.");
 
         // Open official updates (merged over the disc files further down).
         var updates = new List<RetailPkg>();

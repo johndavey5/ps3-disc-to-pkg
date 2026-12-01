@@ -138,16 +138,18 @@ per encrypted sector s:  AES-128-CBC-decrypt(key = disc key, IV = 00…00 ‖ ui
 
 From it the app reads `TITLE`, `TITLE_ID`, `CATEGORY`, `VERSION` and `APP_VER`. It also loads `ICON0.PNG` and `PIC1.PNG` for the preview and checks the SELF magic of `EBOOT.BIN`, which is how it detects encrypted data.
 
-### 3. Building the content ID
+### 3. Building the content ID and choosing the install folder
 
 Every PKG needs a 36-character content ID:
 
 ```
-EP0001-BLES99999_00-HOMEBREWRACERDEM
+EP0001-HDES99999_00-HOMEBREWRACERDEM
 │      │            └─ 16-character label (A-Z, 0-9), taken from the game title
-│      └─ title ID: decides the install folder /dev_hdd0/game/BLES99999/
-└─ region prefix (UP = US, EP = EU, JP = Japan, HP = Asia), taken from the 3rd letter of the title ID
+│      └─ title ID: decides the install folder /dev_hdd0/game/HDES99999/
+└─ region prefix (UP = US, EP = EU, JP = Japan, HP = Asia), taken from the 3rd letter of the disc's title ID
 ```
+
+**Why the game gets its own folder.** A disc game keeps its *game data* and *updates* in `/dev_hdd0/game/<disc ID>/` (for example `BLUS31156` for GTA V), with category `GD`. If the converted game (category `HG`) is installed into that same folder, the game finds an HDD game where it expects its game data, and says **"The game data is corrupted. The game will close. You must delete the game data to play this game."** So the app installs the converted game into a folder of its own: the disc ID with `HD` as the first two letters (`BLUS31156` → `HDUS31156`, `BLES01807` → `HDES01807`, `BLJM61019` → `HDJM61019`). No official PS3 title ID starts with `HD`. The packaged `PARAM.SFO` gets the same `TITLE_ID`, and the game's own game data folder is left alone. This applies to every game. You can turn it off under *Advanced options* (*Install to its own folder*), but that isn't recommended.
 
 You can change it under *Advanced options*.
 
@@ -268,6 +270,7 @@ The package is written through `SplitFileStream`, which starts a new part file w
 | Content ID | auto | 36-character ID. Characters 8–16 (the title ID) set the install folder. |
 | Make bootable from XMB | on | Patches `CATEGORY` from `DG` to `HG` in the packaged `PARAM.SFO`. |
 | Update to vX.XX before converting | off (on after an update is found) | Shown after **Check for updates**. Merges the official updates into the package. |
+| Install to its own folder `HDxxxxxxx` | on | Installs to `/dev_hdd0/game/HD…` instead of the disc's title-ID folder, which holds the game's game data and updates. Turning it off makes many games report *"The game data is corrupted"*. |
 | Split packages over 4 GB for FAT32 USB | on | Writes `.pkg.66600`, `.66601`, … parts under 4 GB, plus install notes and a join script. Smaller packages stay one file. |
 | Download cover art automatically | on | Fetches box art from GameTDB (only the title ID is sent). |
 | Save cover art next to the PKG | on | Writes `<package name>.jpg` beside the `.pkg`. |
@@ -330,6 +333,7 @@ The GUI also accepts a path as its first argument: `PS3DiscToPkg.exe "D:\GAMES\M
 | *"Windows refused raw access to E:"* | Close other programs that use the drive (players, burning tools), then try again. Running as administrator can help. |
 | *"Could not read sector … after 5 attempts"* | The disc is dirty or scratched, or the drive can't read PS3 discs. Clean the disc, or try another BD drive. |
 | *"Encrypted data can only be decrypted from a Blu-ray drive or an .iso image"* | A copied folder of an encrypted disc can't be decrypted (the sector layout is lost). Convert from the disc or an ISO instead. |
+| *"The game data is corrupted. The game will close. You must delete the game data to play this game."* | The game was installed into the disc's game-data folder. Packages from v1.3.3 or earlier did this. To fix it: (1) on the PS3, go to *Game → Game Data Utility*, and delete the game's entry (for example *Grand Theft Auto V*). This removes the old install and its game data. Your saves are separate and are **not** deleted. (2) Convert again with v1.3.4 or newer, which installs to `HDxxxxxxx`, and install the new PKG. (3) Updates installed from the PS3's own update menu go to the disc's folder and don't apply to the converted game, so use **Check for updates** → *Update to vX.XX before converting* instead. |
 | *"Up to date"* although the game has updates | The Activity log shows what the server answered (*"Update server for BLUS31156: HTTPS 200, … update(s) listed"*). Run `ps3disc2pkg-cli.exe --check-updates <TITLE ID>` and compare. Check that the title ID shown in the app matches your disc's region (for example BLUS31156 for GTA V US, BLES01807 for EU). |
 | *"Update check failed – see Activity"* | The Activity log shows the exact reason after *"Could not connect to the PlayStation update server:"*. Check your internet connection, firewall and antivirus (some HTTPS-scanning antivirus tools block Sony's servers), then click **Check for updates** again. The conversion still works without the update. |
 | *"Update … failed its SHA-1 check"* | The download was damaged. Convert again and it will be downloaded again. |

@@ -253,6 +253,10 @@
             <StackPanel Spacing="8" IsVisible="{Binding ShowAdvanced}" IsEnabled="{Binding IsIdle}">
               <TextBlock Text="Content ID" FontSize="12" Classes="muted" />
               <TextBox Text="{Binding ContentId}" FontFamily="Consolas,Menlo,monospace" FontSize="12" />
+              <CheckBox IsChecked="{Binding UseOwnInstallFolder}"
+                        ToolTip.Tip="The disc's own title ID folder is where the game keeps its game data and updates. Installing there makes many games say 'The game data is corrupted'.">
+                <TextBlock Text="{Binding OwnFolderText}" TextWrapping="Wrap" FontSize="12" />
+              </CheckBox>
               <CheckBox IsChecked="{Binding ConvertToHddGame}">
                 <TextBlock Text="Make bootable from XMB (CATEGORY DG → HG)" TextWrapping="Wrap" FontSize="12" />
               </CheckBox>
