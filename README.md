@@ -33,6 +33,7 @@
   - a game folder ("JB folder" format, with `PS3_GAME` inside it)
   - a decrypted `.iso` image (ISO 9660 and Joliet, with support for files over 4 GB)
   - an **encrypted** `.iso` image (for example a redump dump) plus its key
+- **Fits on a FAT32 USB drive.** Packages over 4 GB are split into parts under 4 GB (`Game.pkg.66600`, `Game.pkg.66601`, …), the naming multiMAN uses. A step-by-step `HOW TO INSTALL.txt` and a `join parts.bat` (to rebuild the single `.pkg` on your PC) are written next to them.
 - **Automatic cover art.** The game's box art is downloaded from GameTDB, shown in the app, and saved next to the PKG as a `.jpg`. Only the title ID is sent, and downloaded art is cached.
 - **Game preview.** Shows the game's icon (`ICON0.PNG`), background art (`PIC1.PNG`), title, title ID, region, version, size and file count.
 - **Fast.** Files are streamed, so even 25–50 GB games never need to fit in RAM. Encryption runs on all CPU cores (about 95 MB/s on 4 cores), which is faster than a Blu-ray drive can read.
@@ -50,7 +51,7 @@ These are real screenshots of the app. It was running the bundled sample test di
 |---|---|
 | **1. Start-up**: no disc inserted yet<br/>![start](docs/images/01-start.png) | **2. Game loaded**: icon, art and details read from `PARAM.SFO`<br/>![loaded](docs/images/02-game-loaded.png) |
 | **3. Advanced options**: content ID, category patch, EBOOT hook<br/>![advanced](docs/images/03-advanced-options.png) | **4. Converting**: live speed, time remaining and log<br/>![converting](docs/images/04-converting.png) |
-| **5. Done**: the PKG and its cover art are saved; click **Show PKG** to open the folder<br/>![done](docs/images/05-done.png) | **6. Encrypted disc**: the app asks for the disc key once<br/>![key](docs/images/06-encrypted-disc-needs-key.png) |
+| **5. Done**: this 4.5 GB game was split into two FAT32-sized parts, with cover art and install notes; click **Show PKG** to open the folder<br/>![done](docs/images/05-done.png) | **6. Encrypted disc**: the app asks for the disc key once<br/>![key](docs/images/06-encrypted-disc-needs-key.png) |
 | **7. Decrypting**: with the key loaded, the disc is decrypted while converting<br/>![decrypted](docs/images/07-decrypted-with-key.png) | |
 
 ## Download and quick start
@@ -206,9 +207,35 @@ python tools/verify_pkg.py "Homebrew Racer Demo [BLES99999].pkg" --compare "path
 
 ## Installing the PKG on your PS3
 
-1. **PKG smaller than 4 GB:** copy it to the **root of a FAT32 USB drive**, plug it into the PS3's right-most USB port, then go to *Game → Package Manager → Install Package Files → Standard* (on HEN: *Package Manager → Install Package Files*) and choose the package.
-2. **PKG larger than 4 GB:** FAT32 cannot store files over 4 GB. Upload the PKG over FTP (webMAN MOD or multiMAN FTP server) to **`/dev_hdd0/packages/`**, then install it from *Install Package Files → Standard* in the same way.
-3. After installation, the game appears under *Game* on the XMB with its own icon. The installer needs free HDD space of about twice the PKG size during installation. You can delete the PKG afterwards.
+**Packages up to 4 GB** are written as one `.pkg` file:
+
+1. Copy it to the **root of a FAT32 USB drive** and plug the drive into the PS3's right-most USB port.
+2. Go to *Game → Package Manager → Install Package Files → Standard* (on HEN: *Package Manager → Install Package Files*) and choose the package.
+
+**Packages over 4 GB** can't be stored as a single file on FAT32, so the app splits them (the *Split packages over 4 GB for FAT32 USB* option is on by default):
+
+```
+Homebrew Racer Demo [BLES99999].pkg.66600        4,294,901,760 bytes  (4 GiB - 64 KiB)
+Homebrew Racer Demo [BLES99999].pkg.66601        the rest
+Homebrew Racer Demo [BLES99999] - HOW TO INSTALL.txt
+Homebrew Racer Demo [BLES99999] - join parts.bat
+```
+
+Keep the parts together and don't rename them. Then pick one of these:
+
+| Method | Steps |
+|---|---|
+| **multiMAN** (FAT32 USB) | Copy all the parts to the root of the FAT32 USB drive. Open multiMAN on the PS3 and install the package from its package list. multiMAN reads `.66600`, `.66601`, … parts and joins them for you. |
+| **Join on your PC + FTP** | Double-click `join parts.bat`. It runs Windows' `copy /b` to rebuild the single `.pkg`. Upload it by FTP (webMAN MOD or multiMAN FTP server) to `/dev_hdd0/packages/` and install it from *Install Package Files → Standard*. |
+| **Join on your PC + exFAT/NTFS USB** | Join the parts as above, copy the `.pkg` to a `/PKG` folder on an exFAT or NTFS USB drive, then install it with webMAN MOD + prepISO. |
+
+> The PS3's own *Install Package Files* menu does not read split parts directly, and webMAN MOD can't install them either. Use multiMAN, or join them first. Turn splitting off under *Advanced options* if you always copy by FTP.
+
+After installation, the game appears under *Game* on the XMB with its own icon. The installer needs free HDD space of about twice the package size while it installs. You can delete the package afterwards.
+
+### How splitting works
+
+The package is written through `SplitFileStream`, which starts a new part file whenever the current one reaches 4 GiB − 64 KiB. That's below FAT32's limit of 4 GiB − 1 byte, and aligned for fast copies. Parts are written as `*.tmp` files and renamed only when the package is complete, so a cancelled or failed conversion leaves nothing behind. Joining the parts byte for byte (`copy /b` or `cat`) gives exactly the same file as an unsplit build. The test-suite checks this, and a 4.5 GB package was checked the same way. A package that fits in one part is always written as a normal `.pkg`.
 
 ## Advanced options
 
@@ -216,6 +243,7 @@ python tools/verify_pkg.py "Homebrew Racer Demo [BLES99999].pkg" --compare "path
 |---|---|---|
 | Content ID | auto | 36-character ID. Characters 8–16 (the title ID) set the install folder. |
 | Make bootable from XMB | on | Patches `CATEGORY` from `DG` to `HG` in the packaged `PARAM.SFO`. |
+| Split packages over 4 GB for FAT32 USB | on | Writes `.pkg.66600`, `.66601`, … parts under 4 GB, plus install notes and a join script. Smaller packages stay one file. |
 | Download cover art automatically | on | Fetches box art from GameTDB (only the title ID is sent). |
 | Save cover art next to the PKG | on | Writes `<package name>.jpg` beside the `.pkg`. |
 | EBOOT re-sign command | empty | External tool to run on `EBOOT.BIN` before packaging (see step 5). |
@@ -246,6 +274,12 @@ ps3disc2pkg-cli.exe "D:\Dumps\BLUS12345" --content-id UP0001-BLUS12345_00-MYGAME
 ```
 
 ```bash
+ps3disc2pkg-cli.exe E:\ "D:\PKG\Big Game.pkg" --no-split
+```
+
+Large packages are split for FAT32 by default. Use `--no-split` for one file, or `--part-size <MiB>` for a different part size.
+
+```bash
 ps3disc2pkg-cli.exe "D:\GAMES\My Game" --keep-category --resign "C:\tools\resign.bat {in} {out}"
 ```
 
@@ -266,7 +300,8 @@ The GUI also accepts a path as its first argument: `PS3DiscToPkg.exe "D:\GAMES\M
 | *"Not enough free space"* | The output drive needs about the size of the game. Choose another output folder. |
 | No disc detected | Click ↻ to rescan, or use **Folder** / **ISO**. |
 | Game installs but shows a black screen or error 8001003x | The disc EBOOT needs re-signing for HDD boot on your firmware. Use the EBOOT re-sign hook, or keep the game in folder/ISO format and use webMAN MOD instead. |
-| PS3 says the package is corrupted | Re-copy the file. FAT32 drives silently truncate files over 4 GB, so use FTP for those (see above). |
+| PS3 says the package is corrupted | Re-copy the file. If you joined split parts, make sure every `.666xx` part was present and none was renamed. |
+| Package Manager doesn't list my split package | The XMB installer can't read `.66600` parts. Use multiMAN, or run `join parts.bat` and install the joined `.pkg` (see [Installing the PKG](#installing-the-pkg-on-your-ps3)). |
 | SmartScreen warning | The exe is not code-signed. Click *More info → Run anyway*, or build it yourself from source. |
 
 ## Building from source
@@ -302,6 +337,7 @@ src/PS3DiscToPkg.Core/     conversion engine (no UI)
   CoverArt.cs              GameTDB cover art download + cache
   SfoFile.cs               PARAM.SFO reader/writer
   PkgBuilder.cs            debug PKG writer (streaming, multi-threaded)
+  SplitFileStream.cs       FAT32 part splitting (.pkg.66600, .66601, ...) + join script
   DebugKeystream.cs        fast SHA-1 key stream
   DiscConverter.cs         inspect → patch → package pipeline
   DiscScanner.cs           finds PS3 discs in optical drives

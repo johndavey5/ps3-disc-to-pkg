@@ -237,6 +237,9 @@
               <CheckBox IsChecked="{Binding ConvertToHddGame}">
                 <TextBlock Text="Make bootable from XMB (CATEGORY DG → HG)" TextWrapping="Wrap" FontSize="12" />
               </CheckBox>
+              <CheckBox IsChecked="{Binding SplitForFat32}">
+                <TextBlock Text="Split packages over 4 GB for FAT32 USB (.pkg.66600, .66601 …)" TextWrapping="Wrap" FontSize="12" />
+              </CheckBox>
               <CheckBox IsChecked="{Binding DownloadCover}">
                 <TextBlock Text="Download cover art automatically (GameTDB)" TextWrapping="Wrap" FontSize="12" />
               </CheckBox>

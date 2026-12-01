@@ -42,6 +42,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _showAdvanced;
     [ObservableProperty] private bool _downloadCover = true;
     [ObservableProperty] private bool _saveCoverWithPkg = true;
+    [ObservableProperty] private bool _splitForFat32 = true;
     [ObservableProperty] private Bitmap? _cover;
     [ObservableProperty] private bool _needsKey;
     [ObservableProperty] private string _keyHex = "";
@@ -261,6 +262,7 @@ public partial class MainViewModel : ObservableObject
             ContentId = ContentId,
             ConvertToHddGame = ConvertToHddGame,
             EbootResignCommand = string.IsNullOrWhiteSpace(ResignCommand) ? null : ResignCommand,
+            SplitForFat32 = SplitForFat32,
         };
         var output = Path.Combine(OutputFolder, DiscConverter.SuggestFileName(Game));
         _cts = new CancellationTokenSource();
@@ -291,9 +293,9 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var src = _source;
-            await Task.Run(() => DiscConverter.Convert(src, output, options, progress, LogLine, _cts.Token));
+            var result = await Task.Run(() => DiscConverter.Convert(src, output, options, progress, LogLine, _cts.Token));
             Progress = 100;
-            LastPackage = output;
+            LastPackage = result.PackageFiles[0];
             if (SaveCoverWithPkg && _coverBytes != null)
             {
                 var jpg = Path.ChangeExtension(output, ".jpg");
@@ -301,7 +303,9 @@ public partial class MainViewModel : ObservableObject
                 catch (Exception ex) { AddLog("Could not save cover art: " + ex.Message); }
             }
             StatusKind = "done";
-            StatusText = $"Done! Saved {Path.GetFileName(output)}";
+            StatusText = result.IsSplit
+                ? $"Done! Saved {result.PackageFiles.Count} FAT32 parts ({Path.GetFileName(output)}.66600 …)"
+                : $"Done! Saved {Path.GetFileName(output)}";
             SpeedText = $"Completed in {sw.Elapsed:hh\\:mm\\:ss}";
             CurrentFile = "";
         }

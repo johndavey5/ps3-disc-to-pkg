@@ -11,7 +11,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>PS3DiscToPkg</AssemblyName>
     <Product>PS3 Disc to PKG</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Company>johndavey5</Company>
     <Description>Convert PS3 Blu-ray discs into installable PKG files in one click.</Description>
   </PropertyGroup>

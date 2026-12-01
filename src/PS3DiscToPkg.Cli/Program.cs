@@ -14,6 +14,8 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
           --keep-category       don't change CATEGORY DG -> HG
           --resign "<cmd>"      external EBOOT re-sign command ({in} {out} {contentid})
           --cover               also download cover art and save it next to the PKG
+          --no-split            write one .pkg even if it is larger than 4 GB
+          --part-size <MiB>     split part size (default: just under 4 GiB, for FAT32)
         """);
     return 1;
 }
@@ -36,6 +38,8 @@ try
             case "--keep-category": opts.ConvertToHddGame = false; break;
             case "--resign": opts.EbootResignCommand = args[++i]; break;
             case "--cover": cover = true; break;
+            case "--no-split": opts.SplitForFat32 = false; break;
+            case "--part-size": opts.PartSize = long.Parse(args[++i]) * 1024 * 1024; break;
             case "--key":
                 var k = args[++i];
                 key = File.Exists(k) ? DiscKeys.FromFile(k) : DiscKeys.FromHex(k);
@@ -53,7 +57,7 @@ try
         int pct = p.BytesTotal == 0 ? 100 : (int)(p.BytesDone * 100 / p.BytesTotal);
         if (pct != lastPct) { lastPct = pct; Console.Write($"\r{pct,3}%  {p.CurrentFile,-60}"); }
     });
-    DiscConverter.Convert(src, output, opts, progress, s => Console.WriteLine("\r" + s));
+    var result = DiscConverter.Convert(src, output, opts, progress, s => Console.WriteLine("\r" + s));
     Console.WriteLine();
     if (cover)
     {
@@ -65,7 +69,7 @@ try
             Console.WriteLine($"Cover saved: {jpg}");
         }
     }
-    Console.WriteLine($"OK: {output}");
+    foreach (var f in result.PackageFiles) Console.WriteLine($"OK: {f}");
     return 0;
 }
 catch (Exception ex)

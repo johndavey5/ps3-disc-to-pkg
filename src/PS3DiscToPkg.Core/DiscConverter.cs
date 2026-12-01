@@ -36,6 +36,18 @@ public sealed class ConvertOptions
     /// Example (scetool): "C:\tools\scetool.exe" --np-content-id={contentid} ... --encrypt {in} {out}
     /// </summary>
     public string? EbootResignCommand { get; set; }
+    /// <summary>
+    /// Split packages larger than <see cref="PartSize"/> into Game.pkg.66600, .66601, ... so every
+    /// part fits on a FAT32 USB drive. Smaller packages are always written as one .pkg.
+    /// </summary>
+    public bool SplitForFat32 { get; set; } = true;
+    public long PartSize { get; set; } = SplitFileStream.DefaultPartSize;
+}
+
+/// <summary>What a conversion produced.</summary>
+public sealed record ConvertResult(string ContentId, IReadOnlyList<string> PackageFiles, long PackageSize, string? JoinScript, string? InstallNotes)
+{
+    public bool IsSplit => PackageFiles.Count > 1;
 }
 
 public sealed class SourceEncryptedException(string message) : Exception(message);
@@ -109,13 +121,13 @@ public static class DiscConverter
 
     public static string SuggestFileName(GameInfo info)
     {
-        var safe = new string(info.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c > 0x7E ? '_' : c).ToArray()).Trim();
+        var safe = new string(info.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c > 0x7E || "&%^!".Contains(c) ? '_' : c).ToArray()).Trim();
         if (safe.Length > 60) safe = safe[..60].Trim();
         return $"{safe} [{info.TitleId}].pkg";
     }
 
-    /// <summary>Convert the disc into a PKG file. Returns the content ID used.</summary>
-    public static string Convert(
+    /// <summary>Convert the disc into a PKG file (or FAT32-sized parts).</summary>
+    public static ConvertResult Convert(
         IGameSource src, string outputPkg, ConvertOptions options,
         IProgress<PkgProgress>? progress = null, Action<string>? log = null, CancellationToken ct = default)
     {
@@ -205,30 +217,74 @@ public static class DiscConverter
             }
             catch (ArgumentException) { /* unknown drive type, ignore */ }
 
-            string tmpOut = outputPkg + ".part";
             log($"Writing {Path.GetFileName(outputPkg)} ...");
             var sw = Stopwatch.StartNew();
-            try
+            IReadOnlyList<string> files;
+            long partSize = options.SplitForFat32 ? options.PartSize : long.MaxValue;
+            using (var split = new SplitFileStream(outputPkg, partSize))
             {
-                using (var fs = new FileStream(tmpOut, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
-                    PkgBuilder.Build(fs, contentId, items, PkgBuilder.ContentType.GameExec, progress, ct);
-                File.Move(tmpOut, outputPkg, overwrite: true);
+                PkgBuilder.Build(split, contentId, items, PkgBuilder.ContentType.GameExec, progress, ct);
+                files = split.Commit();
             }
-            catch
+            // Remove leftovers of the other format from an earlier run with the same name.
+            if (files.Count > 1) { try { File.Delete(outputPkg); } catch { } }
+            else SplitFileStream.DeleteFinalParts(outputPkg);
+
+            long size = files.Sum(f => new FileInfo(f).Length);
+            log($"Finished in {sw.Elapsed:hh\\:mm\\:ss}. Package size: {Format.Bytes(size)}");
+
+            string? joinScript = null, notes = null;
+            var stem = Path.Combine(dir, Path.GetFileNameWithoutExtension(outputPkg));
+            joinScript = stem + " - join parts.bat";
+            notes = stem + " - HOW TO INSTALL.txt";
+            if (files.Count > 1)
             {
-                try { File.Delete(tmpOut); } catch { }
-                throw;
+                log($"Split into {files.Count} parts for FAT32: {string.Join(", ", files.Select(Path.GetFileName))}");
+                File.WriteAllText(joinScript, SplitFileStream.JoinScript(files, Path.GetFileName(outputPkg)));
+                File.WriteAllText(notes, InstallNotes(Path.GetFileName(outputPkg), files));
+                log($"Wrote \"{Path.GetFileName(notes)}\" and \"{Path.GetFileName(joinScript)}\".");
             }
-            log($"Finished in {sw.Elapsed:hh\\:mm\\:ss}. Package size: {Format.Bytes(new FileInfo(outputPkg).Length)}");
-            if (new FileInfo(outputPkg).Length >= 4L * 1024 * 1024 * 1024)
-                log("Note: the package is larger than 4 GB. FAT32 USB drives cannot hold it - copy it to /dev_hdd0/packages via FTP instead (see README).");
-            return contentId;
+            else
+            {
+                // A single file needs no helpers; remove stale ones from an earlier split run.
+                try { File.Delete(joinScript); File.Delete(notes); } catch { }
+                joinScript = notes = null;
+                if (size >= 4L * 1024 * 1024 * 1024)
+                    log("Note: the package is larger than 4 GB, so it won't fit on a FAT32 USB drive. Turn on \"Split for FAT32\" or copy it by FTP (see README).");
+            }
+            return new ConvertResult(contentId, files, size, joinScript, notes);
         }
         finally
         {
             if (tempDir != null) try { Directory.Delete(tempDir, true); } catch { }
         }
     }
+
+    private static string InstallNotes(string pkgName, IReadOnlyList<string> parts) => $"""
+        {pkgName}
+        {new string('=', pkgName.Length)}
+
+        This package is larger than 4 GB, so it was split into {parts.Count} parts that each fit on a FAT32 USB drive:
+        {string.Join(Environment.NewLine, parts.Select(p => "  " + Path.GetFileName(p)))}
+
+        Keep all parts together and don't rename them.
+
+        OPTION 1 - multiMAN (FAT32 USB)
+          1. Copy all the parts to the root of a FAT32 USB drive.
+          2. On the PS3, open multiMAN and install the package from its package list.
+             multiMAN reads the .66600, .66601, ... parts and joins them for you.
+
+        OPTION 2 - join on your PC, then install
+          1. Double-click "{Path.GetFileNameWithoutExtension(pkgName)} - join parts.bat".
+             It joins the parts back into "{pkgName}".
+          2. Either upload "{pkgName}" by FTP to /dev_hdd0/packages/ and install it from
+             Package Manager > Install Package Files > Standard,
+             or copy it to the /PKG folder of an exFAT/NTFS USB drive and install it with webMAN MOD + prepISO.
+
+        Note: the PS3's own "Install Package Files" menu does not read split parts directly.
+
+        Created by PS3 Disc to PKG - https://github.com/johndavey5/ps3-disc-to-pkg
+        """;
 
     /// <summary>True if the data starts with a SELF header whose application type is NPDRM (8).</summary>
     public static bool IsNpdrmSelf(ReadOnlySpan<byte> self)
